@@ -50,6 +50,7 @@ struct AppParams {
     bool nosubgroup = false;
     bool pt = false;
     bool pt_denoise = true;
+    bool pt_cpu = false;
     bool postprocess = true;
     bool fog = true;
     bool freeze_sky = false;
@@ -65,6 +66,8 @@ struct AppParams {
     std::optional<float> exposure;
     std::optional<int> cam_path;
     eGfxPreset gfx_preset = eGfxPreset::High;
+    // Startup console commands (--cmd), applied after the preset/scene settings
+    std::vector<std::string> commands;
     float res_scale = 1.5f;
     int tex_budget = 2048;
     float sun_dir[3] = {};

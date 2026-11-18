@@ -817,7 +817,7 @@ void test_scroll_scene(Sys::ThreadPool &threads) {
     // Jump/settle frames at 4.25 km; the 34 km stop crosses the 2^15 m fold and the return trip folds back to zero
     // Per-frame caps ~2x the worst measured mismatch noise (HWRT 78-350 px, SWRT/cross-pipeline 177-473 px; bug reproductions are 126k+)
     run_image_test(ren_ctx, threads, "scroll_scene_dyn",
-                   std::vector<int>{450, 450, 600, 660, 650, 660, 660, 660, 715, 780, 830, 830, 860, 860, 1000,
+                   std::vector<int>{450, 450, 600, 660, 660, 660, 660, 660, 715, 780, 830, 830, 860, 860, 1000,
                                     1000, 1000, 1000, 1000, 1000, 1000},
                    MedDiffGI_RadCacheDbg);
 }

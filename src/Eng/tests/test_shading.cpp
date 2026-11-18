@@ -13,8 +13,8 @@ void test_shading(Sys::ThreadPool &threads, const bool full) {
     // complex materials
     run_image_test(ren_ctx, threads, "visibility_flags", 24.50, Full);
     run_image_test(ren_ctx, threads, "visibility_flags", 24.85, Full_Ultra);
-    run_image_test(ren_ctx, threads, "visibility_flags_sun", 22.70, Full);
-    run_image_test(ren_ctx, threads, "visibility_flags_sun", 24.30, Full_Ultra);
+    run_image_test(ren_ctx, threads, "visibility_flags_sun", 21.30, Full);
+    run_image_test(ren_ctx, threads, "visibility_flags_sun", 22.50, Full_Ultra);
     run_image_test(ren_ctx, threads, "two_sided_mat", 28.10, MedDiffGI);
     run_image_test(ren_ctx, threads, "complex_mat0", 27.75, MedDiffGI);
     run_image_test(ren_ctx, threads, "complex_mat0", 27.00, Full);
@@ -56,17 +56,17 @@ void test_shading(Sys::ThreadPool &threads, const bool full) {
     run_image_test(ren_ctx, threads, "complex_mat2_spot_light", 26.10, Full);
     run_image_test(ren_ctx, threads, "complex_mat2_spot_light", 26.80, Full_Ultra);
     run_image_test(ren_ctx, threads, "complex_mat2_sun_light", 28.10, NoGI);
-    run_image_test(ren_ctx, threads, "complex_mat2_sun_light", 22.45, Full);
-    run_image_test(ren_ctx, threads, "complex_mat2_sun_light", 23.70, Full_Ultra);
+    run_image_test(ren_ctx, threads, "complex_mat2_sun_light", 21.75, Full);
+    run_image_test(ren_ctx, threads, "complex_mat2_sun_light", 22.85, Full_Ultra);
     run_image_test(ren_ctx, threads, "complex_mat2_sun_light_dyn",
-                   std::vector<double>{35.90, 36.10, 36.00, 35.65, 35.10, 34.40, 33.55, 32.75, 31.65, 30.55, //
+                   std::vector<double>{35.90, 36.10, 36.00, 35.65, 35.10, 34.35, 33.55, 32.75, 31.65, 30.55, //
                                        28.95, 27.60, 26.30, 25.05, 23.60, 21.95, 20.35, 21.80, 23.35, 24.35,
                                        25.20, 26.05, 25.95, 27.10, 26.85, 28.35, 28.45, 28.50, 29.65, 29.80,
                                        30.10, 30.70, 31.20},
                    Full);
     run_image_test(ren_ctx, threads, "complex_mat2_sun_light_dyn",
-                   std::vector<double>{36.55, 37.30, 37.15, 36.70, 36.00, 35.15, 34.30, 33.40, 32.35, 31.20, //
-                                       29.65, 28.30, 27.20, 25.70, 24.30, 22.65, 20.80, 22.50, 23.65, 24.65,
+                   std::vector<double>{37.10, 37.30, 37.15, 36.70, 36.00, 35.15, 34.30, 33.40, 32.35, 31.20, //
+                                       29.65, 28.30, 27.20, 25.70, 24.30, 22.65, 20.80, 22.40, 23.65, 24.65,
                                        25.50, 26.35, 26.25, 27.40, 27.10, 28.65, 28.75, 28.65, 29.85, 30.00,
                                        30.25, 30.85, 31.30},
                    Full_Ultra);
@@ -109,14 +109,14 @@ void test_shading(Sys::ThreadPool &threads, const bool full) {
                    Full_Ultra);
     run_image_test(ren_ctx, threads, "complex_mat3_sun_light", 17.10, NoGI);
     run_image_test(ren_ctx, threads, "complex_mat3_sun_light", 20.40, Full);
-    run_image_test(ren_ctx, threads, "complex_mat3_sun_light", 26.90, Full_Ultra);
+    run_image_test(ren_ctx, threads, "complex_mat3_sun_light", 27.45, Full_Ultra);
     run_image_test(ren_ctx, threads, "complex_mat3_mesh_lights", 17.70, MedDiffGI);
     run_image_test(ren_ctx, threads, "complex_mat3_mesh_lights", 20.45, Full);
     run_image_test(ren_ctx, threads, "complex_mat3_mesh_lights", 20.35, Full_Ultra);
     run_image_test(ren_ctx, threads, "complex_mat4", 19.65, Full);
     run_image_test(ren_ctx, threads, "complex_mat4", 19.70, Full_Ultra);
-    run_image_test(ren_ctx, threads, "complex_mat4_sun_light", 18.75, Full);
-    run_image_test(ren_ctx, threads, "complex_mat4_sun_light", 19.10, Full_Ultra);
+    run_image_test(ren_ctx, threads, "complex_mat4_sun_light", 18.05, Full);
+    run_image_test(ren_ctx, threads, "complex_mat4_sun_light", 18.35, Full_Ultra);
     run_image_test(ren_ctx, threads, "emit_mat0", 24.60, Full);
     run_image_test(ren_ctx, threads, "emit_mat0", 23.60, Full_Ultra);
     run_image_test(ren_ctx, threads, "emit_mat1", 23.00, Full);

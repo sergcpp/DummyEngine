@@ -84,6 +84,8 @@ extern const int PMJReorder64[64] = {58, 11, 8,  57, 35, 30, 23, 28, 4,  53, 26,
 extern const int TaaSampleCountNormal = 16;
 extern const int TaaSampleCountStatic = 64;
 
+static_assert(TaaSampleCountNormal <= 64 && TaaSampleCountStatic <= 64, "PMJSamples64 holds 64 offsets");
+
 #include "precomputed/__brdf_lut.inl"
 #include "precomputed/__cone_rt_lut.inl"
 #include "precomputed/__ltc_clearcoat.inl"
@@ -677,6 +679,7 @@ void Eng::Renderer::ExecuteDrawList(const DrawList &list, const PersistentGpuDat
     view_state_.pixel_spread_angle = std::atan(
         2.0f * std::tan(0.5f * view_state_.vertical_fov * Ren::Pi<float>() / 180.0f) / float(view_state_.ren_res[1]));
     view_state_.frame_index = list.frame_index;
+    view_state_.accum_epoch = list.accum_epoch;
     view_state_.volume_to_update = list.volume_to_update;
     view_state_.stochastic_lights_count = view_state_.stochastic_lights_count_cache = 0;
     if (persistent_data.stoch_lights) {

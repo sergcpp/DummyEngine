@@ -28,3 +28,4 @@ cmake-build*
 .DS_Store
 *_diff.png
 __pycache__
+test.bin

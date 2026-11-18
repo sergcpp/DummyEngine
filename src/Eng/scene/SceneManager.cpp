@@ -121,6 +121,69 @@ void __init_wind_params(const Eng::VegState &vs, const Eng::Environment &env, co
     instance.wind_turb = Ren::f32_to_f16(env.wind_turbulence);
 }
 
+// Optional per-scene atmosphere overrides ("environment.atmosphere" in the scene JSON). Only the
+// scalar parameters are exposed; the scattering coefficients stay at their physical defaults.
+struct atmo_float_field_t {
+    const char *name;
+    float Eng::atmosphere_params_t::*member;
+};
+
+const atmo_float_field_t g_atmo_float_fields[] = {
+    {"planet_radius", &Eng::atmosphere_params_t::planet_radius},
+    {"viewpoint_height", &Eng::atmosphere_params_t::viewpoint_height},
+    {"atmosphere_height", &Eng::atmosphere_params_t::atmosphere_height},
+    {"rayleigh_height", &Eng::atmosphere_params_t::rayleigh_height},
+    {"mie_height", &Eng::atmosphere_params_t::mie_height},
+    {"clouds_height_beg", &Eng::atmosphere_params_t::clouds_height_beg},
+    {"clouds_height_end", &Eng::atmosphere_params_t::clouds_height_end},
+    {"clouds_variety", &Eng::atmosphere_params_t::clouds_variety},
+    {"clouds_density", &Eng::atmosphere_params_t::clouds_density},
+    {"clouds_offset_x", &Eng::atmosphere_params_t::clouds_offset_x},
+    {"clouds_offset_z", &Eng::atmosphere_params_t::clouds_offset_z},
+    {"clouds_flutter_x", &Eng::atmosphere_params_t::clouds_flutter_x},
+    {"clouds_flutter_z", &Eng::atmosphere_params_t::clouds_flutter_z},
+    {"cirrus_clouds_amount", &Eng::atmosphere_params_t::cirrus_clouds_amount},
+    {"cirrus_clouds_height", &Eng::atmosphere_params_t::cirrus_clouds_height},
+    {"ozone_height_center", &Eng::atmosphere_params_t::ozone_height_center},
+    {"ozone_half_width", &Eng::atmosphere_params_t::ozone_half_width},
+    {"atmosphere_density", &Eng::atmosphere_params_t::atmosphere_density},
+    {"stars_brightness", &Eng::atmosphere_params_t::stars_brightness},
+    {"moon_radius", &Eng::atmosphere_params_t::moon_radius},
+    {"moon_distance", &Eng::atmosphere_params_t::moon_distance},
+};
+
+void ReadAtmosphereParams(const Sys::JsObjectP &js_atmo, Eng::atmosphere_params_t &atm) {
+    for (const atmo_float_field_t &f : g_atmo_float_fields) {
+        const size_t ndx = js_atmo.IndexOf(f.name);
+        if (ndx < js_atmo.Size()) {
+            atm.*(f.member) = float(js_atmo[ndx].second.as_num().val);
+        }
+    }
+    if (const size_t ndx = js_atmo.IndexOf("ground_albedo"); ndx < js_atmo.Size()) {
+        const Sys::JsArrayP &js_col = js_atmo[ndx].second.as_arr();
+        if (js_col.Size() >= 3) {
+            atm.ground_albedo = Ren::Vec4f{float(js_col[0].as_num().val), float(js_col[1].as_num().val),
+                                           float(js_col[2].as_num().val), 0.0f};
+        }
+    }
+}
+
+void WriteAtmosphereParams(const Eng::atmosphere_params_t &atm, Sys::JsObjectP &js_atmo) {
+    const Eng::atmosphere_params_t def;
+    for (const atmo_float_field_t &f : g_atmo_float_fields) {
+        if (atm.*(f.member) != def.*(f.member)) {
+            js_atmo.Insert(f.name, Sys::JsNumber(atm.*(f.member)));
+        }
+    }
+    if (atm.ground_albedo != def.ground_albedo) {
+        Sys::JsArrayP js_col(js_atmo.get_allocator());
+        js_col.Push(Sys::JsNumber(atm.ground_albedo[0]));
+        js_col.Push(Sys::JsNumber(atm.ground_albedo[1]));
+        js_col.Push(Sys::JsNumber(atm.ground_albedo[2]));
+        js_atmo.Insert("ground_albedo", std::move(js_col));
+    }
+}
+
 #include "precomputed/__cam_rig.inl"
 } // namespace Eng::SceneManagerInternal
 
@@ -293,6 +356,7 @@ void Eng::SceneManager::RegisterComponent(const uint32_t index, CompStorage *sto
 
 void Eng::SceneManager::LoadScene(const Sys::JsObjectP &js_scene, const Ren::Bitmask<eSceneLoadFlags> load_flags) {
     using namespace SceneManagerConstants;
+    using namespace SceneManagerInternal;
 
     __itt_task_begin(__g_itt_domain, __itt_null, __itt_null, itt_load_scene_str);
 
@@ -486,6 +550,10 @@ void Eng::SceneManager::LoadScene(const Sys::JsObjectP &js_scene, const Ren::Bit
             scene_data_.env.atmosphere.clouds_density = 0.5f;
         }
 
+        if (const size_t atmosphere_ndx = js_env.IndexOf("atmosphere"); atmosphere_ndx < js_env.Size()) {
+            ReadAtmosphereParams(js_env[atmosphere_ndx].second.as_obj(), scene_data_.env.atmosphere);
+        }
+
         scene_data_.env.fog = {};
         if (const size_t fog_ndx = js_env.IndexOf("fog"); fog_ndx < js_env.Size()) {
             const Sys::JsObjectP &js_fog = js_env[fog_ndx].second.as_obj();
@@ -549,6 +617,7 @@ void Eng::SceneManager::LoadScene(const Sys::JsObjectP &js_scene, const Ren::Bit
 
 void Eng::SceneManager::SaveScene(Sys::JsObjectP &js_scene) {
     using namespace SceneManagerConstants;
+    using namespace SceneManagerInternal;
 
     auto alloc = js_scene.get_allocator();
     // write name
@@ -592,6 +661,14 @@ void Eng::SceneManager::SaveScene(Sys::JsObjectP &js_scene) {
         }
         if (scene_data_.env.env_map_rot != 0.0f) {
             js_env.Insert("env_map_rot", Sys::JsNumber(scene_data_.env.env_map_rot * 180.0f / Ren::Pi<float>()));
+        }
+
+        { // write non-default atmosphere overrides
+            Sys::JsObjectP js_atmo(alloc);
+            WriteAtmosphereParams(scene_data_.env.atmosphere, js_atmo);
+            if (js_atmo.Size() != 0) {
+                js_env.Insert("atmosphere", std::move(js_atmo));
+            }
         }
 
         if (scene_data_.env.sun_shadow_bias[0] != DefaultSunShadowBias[0] ||

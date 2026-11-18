@@ -49,6 +49,8 @@ void DummyApp::ParseArgs(int argc, char *argv[], int &w, int &h, AppParams &out_
             out_params.pt = true;
         } else if (strcmp(argv[i], "--pt-no-denoise") == 0) {
             out_params.pt_denoise = false;
+        } else if (strcmp(argv[i], "--pt-cpu") == 0) {
+            out_params.pt_cpu = true;
         } else if (strcmp(arg, "--pt-max-samples") == 0 && (i + 1 < argc)) {
             out_params.pt_max_samples = std::atoi(argv[++i]);
         } else if (strcmp(arg, "--pt-max-diff-depth") == 0 && (i + 1 < argc)) {
@@ -79,6 +81,8 @@ void DummyApp::ParseArgs(int argc, char *argv[], int &w, int &h, AppParams &out_
             }
         } else if (strcmp(argv[i], "--res-scale") == 0 && (++i != argc)) {
             out_params.res_scale = strtof(argv[i], nullptr);
+        } else if (strcmp(argv[i], "--cmd") == 0 && (++i != argc)) {
+            out_params.commands.emplace_back(argv[i]);
         } else if (strcmp(argv[i], "--sun-dir") == 0 && (++i != argc)) {
             out_params.sun_dir[0] = strtof(argv[i++], nullptr);
             out_params.sun_dir[1] = strtof(argv[i++], nullptr);

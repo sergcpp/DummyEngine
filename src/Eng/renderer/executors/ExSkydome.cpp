@@ -120,6 +120,8 @@ void Eng::ExSkydomeCube::Execute(const FgContext &fg) {
         uniform_params.scale = 500.0f;
         uniform_params.frame_index = 0;
 
+        // In the Validation PT tier the cubemap deliberately stays analytic: GI/reflections are a
+        // documented non-goal, so PT/RT sky diffs never include envmap lighting.
         const Ren::RenderTarget color_targets[] = {
             {color, uint8_t((faceq / 4) + 1), Ren::eLoadOp::Load, Ren::eStoreOp::Store}};
         prim_draw_.DrawPrim(fg.cmd_buf(), PrimDraw::ePrim::Sphere,
@@ -225,6 +227,11 @@ void Eng::ExSkydomeScreen::Execute(const FgContext &fg) {
     const Ren::RenderTarget color_targets[] = {{color, Ren::eLoadOp::Load, Ren::eStoreOp::Store}};
 
     if (args_->sky_quality == eSkyQuality::Ultra) {
+        const Ren::ImageRWHandle depth = fg.AccessRWImage(args_->depth_rw);
+
+        rast_state.viewport[2] = view_state_->ren_res[0];
+        rast_state.viewport[3] = view_state_->ren_res[1];
+
         const Ren::ImageROHandle transmittance_lut = fg.AccessROImage(args_->phys.transmittance_lut);
         const Ren::ImageROHandle multiscatter_lut = fg.AccessROImage(args_->phys.multiscatter_lut);
         const Ren::ImageROHandle moon = fg.AccessROImage(args_->phys.moon);
@@ -235,8 +242,6 @@ void Eng::ExSkydomeScreen::Execute(const FgContext &fg) {
         const Ren::ImageROHandle tcbn = fg.AccessROImage(args_->phys.tcbn);
         const Ren::ImageROHandle shadow_b0 = fg.AccessROImage(args_->phys.clouds_shadow_b0);
         const Ren::ImageROHandle shadow_b1234 = fg.AccessROImage(args_->phys.clouds_shadow_b1234);
-
-        const Ren::ImageRWHandle depth = fg.AccessRWImage(args_->depth_rw);
 
         bindings.emplace_back(Ren::eBindTarget::TexSampled, Skydome::TRANSMITTANCE_LUT_SLOT, transmittance_lut);
         bindings.emplace_back(Ren::eBindTarget::TexSampled, Skydome::MULTISCATTER_LUT_SLOT, multiscatter_lut);
@@ -249,15 +254,37 @@ void Eng::ExSkydomeScreen::Execute(const FgContext &fg) {
         bindings.emplace_back(Ren::eBindTarget::TexSampled, Skydome::MOMENTS_B0_TEX_SLOT, shadow_b0);
         bindings.emplace_back(Ren::eBindTarget::TexSampled, Skydome::MOMENTS_B1234_TEX_SLOT, shadow_b1234);
 
-        rast_state.viewport[2] = view_state_->ren_res[0];
-        rast_state.viewport[3] = view_state_->ren_res[1];
-
         const Ren::RenderTarget depth_target = {depth, Ren::eLoadOp::Load, Ren::eStoreOp::Store, Ren::eLoadOp::Load,
                                                 Ren::eStoreOp::Store};
+
+        prim_draw_.DrawPrim(fg.cmd_buf(), PrimDraw::ePrim::Sphere, prog_skydome_phys_[is_night_time(view_state_->sun_dir)][0],
+                            depth_target, color_targets, rast_state, fg.rast_state(), bindings, &uniform_params,
+                            sizeof(uniform_params), 0, fg.framebuffers());
+    } else if (args_->sky_quality == eSkyQuality::Validation) {
+        // PT tier rides the High chain (quarter-res SKY TEMP + SKY UPSAMPLE accumulation); bind only
+        // textures the PT program declares (VUID-VkWriteDescriptorSet-dstBinding-00316).
+        const Ren::ImageROHandle moon = fg.AccessROImage(args_->phys.moon);
+        const Ren::ImageROHandle weather = fg.AccessROImage(args_->phys.weather);
+        const Ren::ImageROHandle curl = fg.AccessROImage(args_->phys.curl);
+        const Ren::ImageROHandle noise3d = fg.AccessROImage(args_->phys.noise3d);
+        bindings.emplace_back(Ren::eBindTarget::TexSampled, Skydome::MOON_TEX_SLOT, moon);
+        bindings.emplace_back(Ren::eBindTarget::TexSampled, Skydome::WEATHER_TEX_SLOT, weather);
+        bindings.emplace_back(Ren::eBindTarget::TexSampled, Skydome::CURL_TEX_SLOT, curl);
+        bindings.emplace_back(Ren::eBindTarget::TexSampled, Skydome::NOISE3D_TEX_SLOT, noise3d);
+
+        const Ren::BufferROHandle pmj = fg.AccessROBuffer(args_->pmj_samples);
+        bindings.emplace_back(Ren::eBindTarget::UTBuf, Skydome::PMJ_BUF_SLOT, pmj);
+
+        // TODO: Get rid of this!
+        const auto &[color_main, color_cold] = fg.storages().images[color];
+        rast_state.viewport[2] = color_cold.params.w;
+        rast_state.viewport[3] = color_cold.params.h;
+        rast_state.depth.test_enabled = false;
+        rast_state.stencil.enabled = false;
+
         prim_draw_.DrawPrim(fg.cmd_buf(), PrimDraw::ePrim::Sphere,
-                            prog_skydome_phys_[is_night_time(view_state_->sun_dir)][0], depth_target, color_targets,
-                            rast_state, fg.rast_state(), bindings, &uniform_params, sizeof(uniform_params), 0,
-                            fg.framebuffers());
+                            prog_skydome_pt_[is_night_time(view_state_->sun_dir)], {}, color_targets, rast_state,
+                            fg.rast_state(), bindings, &uniform_params, sizeof(uniform_params), 0);
     } else if (args_->sky_quality == eSkyQuality::High) {
         const Ren::ImageROHandle transmittance_lut = fg.AccessROImage(args_->phys.transmittance_lut);
         const Ren::ImageROHandle multiscatter_lut = fg.AccessROImage(args_->phys.multiscatter_lut);
@@ -323,6 +350,11 @@ void Eng::ExSkydomeScreen::LazyInit(const FgContext &fg) {
                                                           "internal/skydome_phys@NIGHT_TIME;SCREEN.frag.glsl");
         prog_skydome_phys_[1][1] = sh.FindOrCreateProgram(
             "internal/skydome_phys.vert.glsl", "internal/skydome_phys@NIGHT_TIME;SCREEN;SUBSAMPLE.frag.glsl");
+
+        prog_skydome_pt_[0] =
+            sh.FindOrCreateProgram("internal/skydome_phys.vert.glsl", "internal/skydome_pt@SUBSAMPLE.frag.glsl");
+        prog_skydome_pt_[1] =
+            sh.FindOrCreateProgram("internal/skydome_phys.vert.glsl", "internal/skydome_pt@NIGHT_TIME;SUBSAMPLE.frag.glsl");
 
         initialized_ = true;
     }

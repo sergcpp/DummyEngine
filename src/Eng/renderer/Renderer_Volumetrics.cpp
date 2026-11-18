@@ -379,6 +379,9 @@ void Eng::Renderer::AddSkydomePass(const CommonBuffers &common_buffers, FrameTex
             frame_textures.depth = data->depth_rw = skymap.AddDepthOutput(MAIN_DEPTH_TEX, frame_textures.depth_desc);
         } else {
             data->sky_quality = settings.sky_quality;
+            if (settings.sky_quality == eSkyQuality::Validation) {
+                data->pmj_samples = skymap.AddStorageReadonlyInput(common_buffers.pmj_samples, Stg::FragmentShader);
+            }
             data->env = skymap.AddTextureInput(frame_textures.envmap, Stg::FragmentShader);
             data->phys.transmittance_lut =
                 skymap.AddTextureInput(frame_textures.sky_transmittance_lut, Stg::FragmentShader);
@@ -393,7 +396,7 @@ void Eng::Renderer::AddSkydomePass(const CommonBuffers &common_buffers, FrameTex
             data->phys.clouds_shadow_b0 = skymap.AddTextureInput(clouds_shadow_b0, Stg::FragmentShader);
             data->phys.clouds_shadow_b1234 = skymap.AddTextureInput(clouds_shadow_b1234, Stg::FragmentShader);
 
-            if (settings.sky_quality == eSkyQuality::High) {
+            if (settings.sky_quality == eSkyQuality::High || settings.sky_quality == eSkyQuality::Validation) {
                 data->depth_ro = skymap.AddTextureInput(frame_textures.depth, Stg::FragmentShader);
 
                 FgImgDesc desc;
@@ -418,7 +421,7 @@ void Eng::Renderer::AddSkydomePass(const CommonBuffers &common_buffers, FrameTex
         return;
     }
 
-    if (settings.sky_quality == eSkyQuality::High) {
+    if (settings.sky_quality == eSkyQuality::High || settings.sky_quality == eSkyQuality::Validation) {
         FgImgRWHandle sky_upsampled;
         { // prepare upsampled texture
             auto &sky_upsample = fg_builder_.AddNode("SKY UPSAMPLE");
@@ -429,6 +432,7 @@ void Eng::Renderer::AddSkydomePass(const CommonBuffers &common_buffers, FrameTex
                 FgImgROHandle sky_temp;
                 FgImgROHandle sky_hist;
                 FgImgRWHandle output;
+                uint32_t last_epoch = 0;  // 0 never matches accum_epoch_, so the first frame always resets
             };
 
             auto *data = fg_builder_.AllocTempData<PassData>();
@@ -448,7 +452,9 @@ void Eng::Renderer::AddSkydomePass(const CommonBuffers &common_buffers, FrameTex
             }
             data->sky_hist = sky_upsample.AddHistoryTextureInput(sky_upsampled, Stg::ComputeShader);
 
-            sky_upsample.set_execute_cb([data, this](const FgContext &fg) {
+            const bool pt_accum = (settings.sky_quality == eSkyQuality::Validation);
+
+            sky_upsample.set_execute_cb([data, this, pt_accum](const FgContext &fg) {
                 const Ren::BufferROHandle unif_sh_data = fg.AccessROBuffer(data->shared_data);
                 const Ren::ImageROHandle env_map = fg.AccessROImage(data->env_map);
                 const Ren::ImageROHandle sky_temp = fg.AccessROImage(data->sky_temp);
@@ -470,10 +476,16 @@ void Eng::Renderer::AddSkydomePass(const CommonBuffers &common_buffers, FrameTex
                 uniform_params.img_size = view_state_.ren_res;
                 uniform_params.texel_size = 1.0f / Ren::Vec2f{view_state_.ren_res};
                 uniform_params.sample_coord = ExSkydomeScreen::sample_pos(view_state_.frame_index);
-                uniform_params.hist_weight = (view_state_.pre_exposure / view_state_.prev_pre_exposure);
+                // PT history spans many frames: no per-frame exposure rescale (it would compound; High
+                // overwrites history within 16 frames anyway). Samples are compressed at capture time.
+                uniform_params.hist_weight = pt_accum ? 1.0f : (view_state_.pre_exposure / view_state_.prev_pre_exposure);
+                // First frame after (in)validate_accumulation(): splat the fresh sample over the block.
+                // Epoch-gated: frame_index no longer zeroes on live interaction (it drives stream rotation).
+                uniform_params.reset = (pt_accum && view_state_.accum_epoch != data->last_epoch) ? 1.0f : 0.0f;
+                data->last_epoch = view_state_.accum_epoch;
 
-                DispatchCompute(fg.cmd_buf(), pi_sky_upsample_, fg.storages(), grp_count, bindings, &uniform_params,
-                                sizeof(uniform_params), fg.descr_alloc(), fg.log());
+                DispatchCompute(fg.cmd_buf(), pi_sky_upsample_[pt_accum ? 1 : 0], fg.storages(), grp_count, bindings,
+                                &uniform_params, sizeof(uniform_params), fg.descr_alloc(), fg.log());
             });
         }
         { // blit result
