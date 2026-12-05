@@ -5,8 +5,8 @@
 ;
 [subrepo]
 	remote = Ray
-	branch = master
-	commit = 4ca04fe323907893bd87ea7af9027029c6fa4c12
-	parent = df29019d5e768808fc1bdd691c4f262eb2f8602b
+	branch = update_05_12
+	commit = 472e60e4276a544943b978c0cb72ede4ccc524bf
+	parent = a94af8760ee34e6d4276966ba5b1335fa1fb8381
 	method = merge
 	cmdver = 0.4.9
