@@ -15,12 +15,6 @@
 #include "../Viewer.h"
 #include "../widgets/FontStorage.h"
 
-#define TINYEXR_IMPLEMENTATION
-#define TINYEXR_USE_MINIZ 0
-#define TINYEXR_USE_STB_ZLIB 1
-#include <tinyexr/tinyexr.h>
-#undef GetObject
-
 #include <optick/optick.h>
 #include <stb/stb_image.h>
 
@@ -456,6 +450,26 @@ void DrawTest::UpdateFixed(const uint64_t dt_us) {
 
     scene.env.wind_vec = 0.99f * scene.env.wind_vec + 0.01f * wind_vector_goal_;
     scene.env.wind_turbulence = 2 * Length(scene.env.wind_vec);
+}
+
+void DrawTest::PoseCamFrame(const int index) {
+    using namespace Ren;
+
+    const cam_frame_t &frame = cam_frames_[index];
+    view_origin_ = frame.pos;
+    view_dir_ = frame.dir;
+    if (frame.focus_distance.has_value()) {
+        scene_manager_->main_cam().focus_distance = *frame.focus_distance;
+    }
+
+    auto view_up = Vec3f(view_up_);
+    if (Length2(Cross(view_dir_, view_up_)) < 0.001) {
+        view_up = Vec3f{1, 0, 0};
+    }
+    scene_manager_->SetupView(view_origin_, view_origin_ + view_dir_, view_up, view_fov_, view_sensor_shift_,
+                              gamma_, min_exposure_, max_exposure_);
+    cam_frame_ = index;
+    invalidate_view_ = true;
 }
 
 void DrawTest::UpdateAnim(const uint64_t dt_us) {
@@ -1011,7 +1025,3 @@ void DrawTest::TestUpdateAnims(const float delta_time_s) {
     scene.env.curr_wind_scroll_hf =
         Fract(scene.env.curr_wind_scroll_hf - (1.0f / 32.0f) * delta_time_s * wind_scroll_dir);
 }
-
-#undef TINYEXR_IMPLEMENTATION
-#undef TINYEXR_USE_MINIZ
-#undef TINYEXR_USE_STB_ZLIB

@@ -4,6 +4,9 @@ project(DummyLib)
 set(SOURCE_FILES    Viewer.h
                     Viewer.cpp)
 
+set(DATASET_SOURCES DatasetDump.h
+                    DatasetDump.cpp)
+
 set(WIDGETS_SOURCES widgets/CaptionsUI.h
                     widgets/CaptionsUI.cpp
                     widgets/DialogEditUI.h
@@ -73,6 +76,12 @@ add_custom_target(DummyLib_CreateSymLinks
 list(APPEND ALL_SOURCE_FILES ${SOURCE_FILES})
 set_source_files_properties(${SOURCE_FILES} PROPERTIES UNITY_GROUP "common")
 source_group("src" FILES ${SOURCE_FILES})
+
+# Own unity group: DatasetDump.cpp instantiates the tinyexr implementation, so it must not be
+# batched with the state files that only call DatasetDump.h's readers/writers
+list(APPEND ALL_SOURCE_FILES ${DATASET_SOURCES})
+set_source_files_properties(${DATASET_SOURCES} PROPERTIES UNITY_GROUP "dataset")
+source_group("src" FILES ${DATASET_SOURCES})
 
 list(APPEND ALL_SOURCE_FILES ${WIDGETS_SOURCES})
 set_source_files_properties(${WIDGETS_SOURCES} PROPERTIES UNITY_GROUP "widgets")

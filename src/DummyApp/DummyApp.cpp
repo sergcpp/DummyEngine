@@ -2,6 +2,8 @@
 
 #include <cstring>
 
+#include <algorithm>
+
 #include <Eng/ViewerBase.h>
 #include <Eng/input/InputManager.h>
 #include <Sys/Time_.h>
@@ -69,6 +71,23 @@ void DummyApp::ParseArgs(int argc, char *argv[], int &w, int &h, AppParams &out_
             out_params.exposure = strtof(argv[i], nullptr);
         } else if (strcmp(argv[i], "--cam-path") == 0 && (++i != argc)) {
             out_params.cam_path = std::stoi(argv[i]);
+        } else if (strcmp(argv[i], "--dump-dataset") == 0 && (++i != argc)) {
+            out_params.dump_dir = argv[i];
+        } else if (strcmp(argv[i], "--dump-tag") == 0 && (++i != argc)) {
+            out_params.dump_tag = argv[i];
+        } else if (strcmp(argv[i], "--dump-spp") == 0 && (++i != argc)) {
+            for (const char *value = argv[i]; value != nullptr && *value != '\0';) {
+                const int spp = std::atoi(value);
+                if (spp > 0) {
+                    out_params.dump_spp.push_back(spp);
+                }
+                const char *comma = strchr(value, ',');
+                value = (comma != nullptr) ? comma + 1 : nullptr;
+            }
+        } else if (strcmp(argv[i], "--dump-rt") == 0) {
+            out_params.dump_rt = true;
+        } else if (strcmp(argv[i], "--dump-frames") == 0 && (++i != argc)) {
+            out_params.dump_frames = std::atoi(argv[i]);
         } else if (strcmp(argv[i], "--preset") == 0 && (++i != argc)) {
             if (strcmp(argv[i], "medium") == 0) {
                 out_params.gfx_preset = eGfxPreset::Medium;
@@ -92,6 +111,30 @@ void DummyApp::ParseArgs(int argc, char *argv[], int &w, int &h, AppParams &out_
         } else if (strcmp(argv[i], "--tex-budget") == 0 && (i + 1 != argc)) {
             out_params.tex_budget = std::atoi(argv[++i]);
         }
+    }
+
+    if (!out_params.dump_dir.empty() && out_params.dump_rt) {
+        // Realtime capture: Eng's per-frame buffers, no path tracer. The animated cloud field
+        // would make consecutive frames irreproducible, so it is pinned like the image tests do
+        out_params.freeze_sky = true;
+        if (out_params.dump_frames <= 0) {
+            out_params.dump_frames = 32;
+        }
+    } else if (!out_params.dump_dir.empty()) {
+        // Training data must be the untouched accumulation: the UNet chain overwrites the raw buffer
+        // (DenoiseImage pass 15), so dumping always runs the path tracer undenoised
+        out_params.pt = true;
+        out_params.pt_denoise = false;
+
+        // Ascending + unique: each level is written once the accumulation reaches it, and the last
+        // one becomes the "_ref" target of the group (see Dataset::FeaturePath)
+        if (out_params.dump_spp.empty()) {
+            out_params.dump_spp = {4, 64, 256};
+        }
+        std::sort(out_params.dump_spp.begin(), out_params.dump_spp.end());
+        out_params.dump_spp.erase(std::unique(out_params.dump_spp.begin(), out_params.dump_spp.end()),
+                                  out_params.dump_spp.end());
+        out_params.pt_max_samples = std::max(out_params.pt_max_samples, out_params.dump_spp.back());
     }
 }
 

@@ -14,6 +14,7 @@
 #include "CDFUtils.h"
 #include "Renderer_Names.h"
 #include "executors/ExBuildAccStructures.h"
+#include "executors/ExCaptureFrame.h"
 #include "executors/ExDebugOIT.h"
 #include "executors/ExDebugProbes.h"
 #include "executors/ExDebugRT.h"
@@ -1686,6 +1687,60 @@ void Eng::Renderer::ExecuteDrawList(const DrawList &list, const PersistentGpuDat
 
             ex_read_exposure_.Setup(data);
             read_exposure.set_executor(&ex_read_exposure_);
+        }
+
+        if (capture_.Enabled()) { // CPU copies of the frame's internal buffers
+            auto &capture_node = fg_builder_.AddNode("CAPTURE FRAME");
+
+            auto *data = fg_builder_.AllocTempData<ExCaptureFrame::Args>();
+
+            struct CaptureTex {
+                FgImgROHandle tex;
+                Ren::eFormat format;
+                int bytes_per_px;
+                const char *name;
+            };
+            const CaptureTex textures[int(FrameCapture::PLANE_COUNT)] = {
+                {frame_textures.color, frame_textures.color_desc.format, 8, "Capture Color"},
+                {frame_textures.albedo, frame_textures.albedo_desc.format, 4, "Capture Albedo"},
+                {frame_textures.normal, frame_textures.normal_desc.format, 4, "Capture Normal"},
+                {frame_textures.dilated_depth, Ren::eFormat::R32F, 4, "Capture Depth"},
+                {frame_textures.velocity, Ren::eFormat::RGBA16F, 8, "Capture Velocity"},
+            };
+
+            const int ren_w = int(view_state_.ren_res[0]);
+            const int ren_h = int(view_state_.ren_res[1]);
+
+            for (int plane = 0; plane < int(FrameCapture::PLANE_COUNT); ++plane) {
+                const CaptureTex &tex = textures[plane];
+
+                if (!(capture_.PlaneMask() & (1 << plane)) || !tex.tex) {
+                    if (capture_.PlaneMask() & (1 << plane))
+                        ctx_.log()->Info("Frame capture: no %s buffer in this configuration",
+                                         FrameCapture::PlaneName(FrameCapture::Plane(plane)));
+                    continue;
+                }
+
+                ExCaptureFrame::Source &src = data->src[data->count++];
+                src.plane = FrameCapture::Plane(plane);
+                src.format = tex.format;
+                src.bytes_per_px = tex.bytes_per_px;
+                src.w = src.pitch = ren_w;
+                src.h = ren_h;
+                src.image = capture_node.AddTransferImageInput(tex.tex);
+
+                FgBufDesc buf_desc;
+                buf_desc.type = Ren::eBufType::Readback;
+                buf_desc.size = uint32_t(Ren::MaxFramesInFlight) * uint32_t(ren_w * ren_h * tex.bytes_per_px);
+                src.readback = capture_node.AddTransferOutput(tex.name, buf_desc);
+
+                // Readback outputs are the only reason this node exists: without a consumer chain
+                // reaching backbuffer_sources_ the framegraph would cull it
+                backbuffer_sources_.push_back(src.readback);
+            }
+
+            if (data->count > 0)
+                capture_node.make_executor<ExCaptureFrame>(&p_list_, &view_state_, &capture_, data);
         }
 
         fg_builder_.Compile(backbuffer_sources_);

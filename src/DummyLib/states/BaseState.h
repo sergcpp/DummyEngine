@@ -123,6 +123,15 @@ class BaseState : public Eng::ViewerState {
     enum class eCaptureState { None, UpdateGICache, Warmup, Started } capture_state_ = eCaptureState::None;
     Ren::ImageHandle capture_result_;
 
+    /// Denoiser training dataset output: one frame per camera pose, one file set per spp level
+    int dump_frame_ = 0;
+    int dump_level_ = 0;  ///< Next entry of app_params.dump_spp to write for the current frame
+
+    /// Realtime (Eng) capture: `rt_dump_written_` frames landed, `rt_dump_land_` is the renderer
+    /// frame index of the last one that was written
+    int rt_dump_written_ = 0;
+    int rt_dump_land_ = -1;
+
     Ren::ImageHandle pt_result_;
 
     struct cam_frame_t {
@@ -157,6 +166,18 @@ class BaseState : public Eng::ViewerState {
     void ReloadSceneResources();
 
     int WriteAndValidateCaptureResult(int frame);
+
+    bool DumpRequested() const;
+    bool DumpDatasetLevels(int iteration);
+    bool RealtimeDumpRequested() const;
+    // Frames in the realtime take, i.e. the dataset's `levels` count, and the writer for landed frames
+    int RealtimeTakeFrames() const;
+    bool DumpRealtimeFrames();
+    // Frames the PT dump take captures: one per camera-path frame, or a single static frame
+    int DumpFrameCount() const;
+    // Puts the view on camera-path frame `index` for the next PT dump group. Needs the per-state
+    // view members, so camera-path states must override it (cam_frames_ is only filled by DrawTest)
+    virtual void PoseCamFrame(int index);
 
   public:
     explicit BaseState(Viewer *viewer);

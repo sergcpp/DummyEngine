@@ -64,6 +64,12 @@ struct AppParams {
     float pt_clamp_indirect = 0.0f;
     std::optional<float> exposure;
     std::optional<int> cam_path;
+    /// Denoiser training dataset output (see unet_training_plan.md): empty dump_dir disables it
+    std::string dump_dir;
+    std::string dump_tag;                      ///< Dataset subdirectory, defaults to the scene name
+    std::vector<int> dump_spp;                 ///< Sample counts to dump; the highest one is the target
+    bool dump_rt = false;                      ///< Capture the realtime renderer instead of the path tracer
+    int dump_frames = 0;                       ///< Realtime take length in frames, 0 = full accumulation
     eGfxPreset gfx_preset = eGfxPreset::High;
     float res_scale = 1.5f;
     int tex_budget = 2048;

@@ -6,6 +6,7 @@ assets/textures/internal
 assets_pc
 assets_android
 build-*
+dataset_*/
 check*
 DummyApp*.exe
 DummyAppGL*
