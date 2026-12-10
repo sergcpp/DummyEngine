@@ -5,8 +5,8 @@
 ;
 [subrepo]
 	remote = Ray
-	branch = master
-	commit = 7b8d36eb41aa3a01728ad441a5820b6520416879
-	parent = 3719b6d7610cae49b57a5f3d5accea567ee70897
+	branch = dataset_gen
+	commit = 791c093746ebda1bb2edcf103563c5c4915dc0bb
+	parent = 09b1efbbfe34fde47d962693e4c48ebd42c8bff3
 	method = merge
 	cmdver = 0.4.9
