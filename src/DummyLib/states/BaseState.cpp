@@ -1025,7 +1025,7 @@ void BaseState::OnPostloadScene(Sys::JsObjectP &js_scene) {
     renderer_->settings.enable_aberration = viewer_->app_params.postprocess;
     renderer_->settings.enable_purkinje = viewer_->app_params.postprocess;
     renderer_->settings.enable_sharpen = viewer_->app_params.postprocess;
-    renderer_->settings.enable_dof = viewer_->app_params.postprocess;
+    renderer_->settings.enable_dof = true;  // DOF is independent of postprocess; the camera fstop gates the effect
 
     // Late command-line overrides (same console commands the viewer accepts), e.g. "r_sky 3"
     for (const std::string &cmd : viewer_->app_params.commands) {
@@ -1834,8 +1834,7 @@ void BaseState::InitScene_PT() {
         cam_desc.shift[1] = scene_manager_->main_cam().sensor_shift()[1];
         cam_desc.sensor_height = scene_manager_->main_cam().sensor_height;
         cam_desc.focus_distance = scene_manager_->main_cam().focus_distance;
-        cam_desc.fstop =
-            viewer_->app_params.postprocess ? BaseStateInternal::ray_fstop_from_eng(scene_manager_->main_cam()) : 0.0f;
+        cam_desc.fstop = BaseStateInternal::ray_fstop_from_eng(scene_manager_->main_cam());
         cam_desc.lens_rotation = scene_manager_->main_cam().lens_rotation;
         cam_desc.lens_ratio = scene_manager_->main_cam().lens_ratio;
         cam_desc.lens_blades = scene_manager_->main_cam().lens_blades;
@@ -2192,8 +2191,7 @@ void BaseState::SetupView_PT(const Ren::Vec3f &origin, const Ren::Vec3f &fwd, co
     cam_desc.fov = fov;
     cam_desc.sensor_height = scene_manager_->main_cam().sensor_height;
     cam_desc.focus_distance = scene_manager_->main_cam().focus_distance;
-    cam_desc.fstop =
-        viewer_->app_params.postprocess ? BaseStateInternal::ray_fstop_from_eng(scene_manager_->main_cam()) : 0.0f;
+    cam_desc.fstop = BaseStateInternal::ray_fstop_from_eng(scene_manager_->main_cam());
     cam_desc.lens_rotation = scene_manager_->main_cam().lens_rotation;
     cam_desc.lens_ratio = scene_manager_->main_cam().lens_ratio;
     cam_desc.lens_blades = scene_manager_->main_cam().lens_blades;
