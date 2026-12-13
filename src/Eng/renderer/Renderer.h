@@ -46,7 +46,11 @@ class Renderer {
     PrimDraw &prim_draw() { return prim_draw_; }
 
     int accumulated_frames() const { return accumulated_frames_; }
-    void reset_accumulation() { frame_index_ = view_state_.frame_index = accumulated_frames_ = 0; }
+    // Full restart (capture flow): also zeroes frame_index so accumulation retraces the sample nets from 0.
+    void reset_accumulation() { ++accum_epoch_; frame_index_ = view_state_.frame_index = accumulated_frames_ = 0; }
+    // Live camera/sun interaction: restart per-frame accumulation WITHOUT zeroing frame_index_ -
+    // it is the rotation axis of every sampling stream (probe volumes, RT/GI/GTAO offsets).
+    void invalidate_accumulation() { ++accum_epoch_; accumulated_frames_ = 0; }
 
     void invalidate_framegraph() { cached_settings_ = {}; }
 
@@ -188,6 +192,8 @@ class Renderer {
     view_state_t view_state_;
     PrimDraw prim_draw_;
     uint32_t frame_index_ = 0, accumulated_frames_ = 0;
+    // Bumped on every (in)validation; the sky PT accumulation watches it for its "first frame" gate.
+    uint32_t accum_epoch_ = 1;
 
     Ren::PipelineHandle pi_gbuf_shade_[2];
     // Specular GI
@@ -215,7 +221,7 @@ class Renderer {
     // Autoexposure
     Ren::PipelineHandle pi_histogram_sample_, pi_histogram_exposure_;
     // Volumetrics
-    Ren::PipelineHandle pi_sky_upsample_, pi_sun_brightness_;
+    Ren::PipelineHandle pi_sky_upsample_[2], pi_sun_brightness_;
     Ren::PipelineHandle pi_vol_scatter_[2][2], pi_vol_ray_march_;
     // TSR
     Ren::PipelineHandle pi_reconstruct_depth_, pi_prepare_disocclusion_, pi_sharpen_[2];

@@ -244,7 +244,7 @@ enum class eGIQuality : uint8_t { Off, Medium, High, Ultra };
 
 enum class eGICacheUpdateMode : uint8_t { Off, Partial, Full };
 
-enum class eSkyQuality : uint8_t { Medium, High, Ultra };
+enum class eSkyQuality : uint8_t { Medium, High, Ultra, Validation };
 
 enum class eVolQuality : uint8_t { Off, High, Ultra };
 
@@ -356,6 +356,7 @@ struct render_settings_t {
         gi_quality = eGIQuality(std::min(uint8_t(gi_quality), uint8_t(rhs.gi_quality)));
         gi_cache_update_mode =
             eGICacheUpdateMode(std::min(uint8_t(gi_cache_update_mode), uint8_t(rhs.gi_cache_update_mode)));
+        // Validation is the enum's largest value, so &= never downgrades the PT validation tier.
         sky_quality = eSkyQuality(std::min(uint8_t(sky_quality), uint8_t(rhs.sky_quality)));
         vol_quality = eVolQuality(std::min(uint8_t(vol_quality), uint8_t(rhs.vol_quality)));
         transparency_quality =
@@ -419,6 +420,7 @@ struct view_state_t {
     uint32_t probe_ray_hash = 0;
     uint32_t clouds_shadow_iteration = 0;
     uint32_t env_generation = 0xffffffff;
+    uint32_t accum_epoch = 0;
 
     bool skip_volumetrics = false;
 };

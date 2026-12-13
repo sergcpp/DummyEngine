@@ -55,6 +55,7 @@ class ExSkydomeScreen final : public FgExecutor {
         eSkyQuality sky_quality = eSkyQuality::Medium;
 
         FgBufROHandle shared_data;
+        FgBufROHandle pmj_samples;
         FgImgROHandle env;
         struct {
             FgImgROHandle transmittance_lut;
@@ -93,6 +94,8 @@ class ExSkydomeScreen final : public FgExecutor {
 
     // lazily initialized data
     Ren::ProgramHandle prog_skydome_simple_, prog_skydome_phys_[2][2];
+    // Path-traced validation programs: day/night permutations, ratio-tracked sun transmittance
+    Ren::ProgramHandle prog_skydome_pt_[2];
 
     void LazyInit(const FgContext &fg);
 };

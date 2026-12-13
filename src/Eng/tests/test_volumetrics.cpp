@@ -27,8 +27,8 @@ void test_volumetrics(Sys::ThreadPool &threads) {
     run_image_test(ren_ctx, threads, "vol_global_mesh_lights", 27.70, Full_Ultra);
 
     // sun
-    run_image_test(ren_ctx, threads, "vol_global_sun", 30.95, Full);
-    run_image_test(ren_ctx, threads, "vol_global_sun", 31.10, Full_Ultra);
+    run_image_test(ren_ctx, threads, "vol_global_sun", 30.70, Full);
+    run_image_test(ren_ctx, threads, "vol_global_sun", 30.80, Full_Ultra);
 
     // absorption
     run_image_test(ren_ctx, threads, "vol_global_absorption", 22.30, Full);

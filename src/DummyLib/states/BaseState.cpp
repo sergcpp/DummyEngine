@@ -476,7 +476,9 @@ void BaseState::Enter() {
     });
 
     cmdline_ui_->RegisterCommand("r_sky", [this](Ren::Span<const Eng::CmdlineUI::ArgData> args) -> bool {
-        if (args[1].num > 1.5) {
+        if (args[1].num > 2.5) {
+            renderer_->settings.sky_quality = Eng::eSkyQuality::Validation;
+        } else if (args[1].num > 1.5) {
             renderer_->settings.sky_quality = Eng::eSkyQuality::Ultra;
         } else if (args[1].num > 0.5) {
             renderer_->settings.sky_quality = Eng::eSkyQuality::High;
@@ -1023,6 +1025,13 @@ void BaseState::OnPostloadScene(Sys::JsObjectP &js_scene) {
     renderer_->settings.enable_sharpen = viewer_->app_params.postprocess;
     renderer_->settings.enable_dof = viewer_->app_params.postprocess;
 
+    // Late command-line overrides (same console commands the viewer accepts), e.g. "r_sky 3"
+    for (const std::string &cmd : viewer_->app_params.commands) {
+        if (!cmdline_ui_->ExecuteCommand(cmd)) {
+            log_->Warning("Failed to execute startup command: %s", cmd.c_str());
+        }
+    }
+
     main_view_lists_[0].render_settings = main_view_lists_[1].render_settings = renderer_->settings;
 }
 
@@ -1291,9 +1300,9 @@ void BaseState::Draw() {
                 front_list_ = (front_list_ + 1) % 2;
 
                 if (invalidate_view_) {
-                    if (renderer_->settings.taa_mode == Eng::eTAAMode::Static) {
-                        renderer_->reset_accumulation();
-                    }
+                    // Restart accumulation on view invalidation in every TAA mode, but keep frame_index
+                    // advancing: it rotates the probe volumes and all sampling streams.
+                    renderer_->invalidate_accumulation();
                     invalidate_view_ = false;
                 }
             }
@@ -1306,9 +1315,7 @@ void BaseState::Draw() {
 
             scene_manager_->scene_data().env.sun_dir = sun_dir_;
             if (!use_pt_ && Distance(prev_sun_dir_, sun_dir_) > FLT_EPSILON) {
-                if (renderer_->settings.taa_mode == Eng::eTAAMode::Static) {
-                    renderer_->reset_accumulation();
-                }
+                renderer_->invalidate_accumulation();
                 if (std::signbit(sun_dir_[1]) != std::signbit(prev_sun_dir_[1])) {
                     log_->Info("Clearing GI cache...");
                     scene_manager_->ClearGICache(ren_ctx_->current_cmd_buf());
@@ -1673,7 +1680,13 @@ void BaseState::InitRenderer_PT() {
         auto parallel_for =
             std::bind(&Sys::ThreadPool::ParallelFor<Ray::ParallelForFunction>, viewer_->threads(), _1, _2, _3);
 
-        ray_renderer_ = std::unique_ptr<Ray::RendererBase>(Ray::CreateRenderer(s, viewer_->ray_log(), parallel_for));
+        // --pt-cpu: restrict backend selection to CPU implementations
+        const Ray::Bitmask<Ray::eRendererType> cpu_types =
+            Ray::Bitmask<Ray::eRendererType>{Ray::eRendererType::Reference} | Ray::eRendererType::SIMD_SSE41 |
+            Ray::eRendererType::SIMD_AVX | Ray::eRendererType::SIMD_AVX2 | Ray::eRendererType::SIMD_NEON;
+        ray_renderer_ = std::unique_ptr<Ray::RendererBase>(
+            Ray::CreateRenderer(s, viewer_->ray_log(), parallel_for,
+                                viewer_->app_params.pt_cpu ? cpu_types : Ray::DefaultEnabledRenderTypes));
         unet_props_ = ray_renderer_->InitUNetFilter(true /* alias_memory */, parallel_for);
     }
 }

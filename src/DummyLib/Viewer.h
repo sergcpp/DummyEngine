@@ -50,6 +50,7 @@ struct AppParams {
     bool nosubgroup = false;
     bool pt = false;
     bool pt_denoise = true;
+    bool pt_cpu = false;
     bool postprocess = true;
     bool fog = true;
     bool freeze_sky = false;
@@ -71,6 +72,8 @@ struct AppParams {
     bool dump_rt = false;                      ///< Capture the realtime renderer instead of the path tracer
     int dump_frames = 0;                       ///< Realtime take length in frames, 0 = full accumulation
     eGfxPreset gfx_preset = eGfxPreset::High;
+    // Startup console commands (--cmd), applied after the preset/scene settings
+    std::vector<std::string> commands;
     float res_scale = 1.5f;
     int tex_budget = 2048;
     float sun_dir[3] = {};

@@ -90,7 +90,8 @@ void UpdateMoments(const float local_absorbance, const float view_z, inout pow_m
 // Returns vec2 with x = absorbance at depth, y = total absorbance
 vec2 ResolveAbsorbance(const float view_z, const pow_moments4_t moments, const float bias /*= 0.0035*/, const float overestimation /*= 0.25*/) {
     vec2 ret = vec2(0.0);
-    if (moments.b0 < 0.001) {
+    // b0 carries SKY_CLOUD_EXTINCTION now; 0.0001 optical depth == the old 0.001 density cutoff
+    if (moments.b0 < 0.0001) {
         return ret;
     }
 

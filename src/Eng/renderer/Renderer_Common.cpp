@@ -192,7 +192,8 @@ void Eng::Renderer::InitPipelines() {
     // Volumetrics
     pi_clouds_shadow_ = sh_.FindOrCreatePipeline("internal/skydome_clouds_shadow.comp.glsl");
     pi_clouds_shadow_upsample_ = sh_.FindOrCreatePipeline("internal/skydome_clouds_shadow_upsample.comp.glsl");
-    pi_sky_upsample_ = sh_.FindOrCreatePipeline("internal/skydome_upsample.comp.glsl");
+    pi_sky_upsample_[0] = sh_.FindOrCreatePipeline("internal/skydome_upsample.comp.glsl");
+    pi_sky_upsample_[1] = sh_.FindOrCreatePipeline("internal/skydome_upsample@ACCUM.comp.glsl");
     pi_sun_brightness_ = sh_.FindOrCreatePipeline("internal/skydome_sun_brightness.comp.glsl");
     pi_vol_scatter_[0][0] = sh_.FindOrCreatePipeline(subgroup_select("internal/vol_scatter.comp.glsl"));
     pi_vol_scatter_[0][1] = sh_.FindOrCreatePipeline(subgroup_select("internal/vol_scatter@GI_CACHE.comp.glsl"));

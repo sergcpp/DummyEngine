@@ -195,6 +195,7 @@ void Eng::Renderer::GatherDrawables(const SceneData &scene, const Ren::Camera &c
     const uint64_t iteration_start = Sys::GetTimeUs();
 
     list.frame_index = frame_index_;
+    list.accum_epoch = accum_epoch_;
     list.draw_cam = cam;
     list.ext_cam = ext_cam;
     list.env = EnvironmentWeak{scene.env, scene.origin};

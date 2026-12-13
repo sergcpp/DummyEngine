@@ -19,7 +19,7 @@ struct Params2 {
     uvec2 img_size;
     vec2 texel_size;
     float hist_weight;
-    float _pad;
+    float reset;
 };
 
 const uint CLOUD_SHADOWMAP_RES = 1024;
@@ -42,6 +42,8 @@ const uint TCBN_1D_TEX_SLOT = 13;
 
 const uint MOMENTS_B0_TEX_SLOT = 14;
 const uint MOMENTS_B1234_TEX_SLOT = 15;
+
+const uint PMJ_BUF_SLOT = 16;
 
 const uint MOMENTS_B0_HIST_TEX_SLOT = 2;
 const uint MOMENTS_B1234_HIST_TEX_SLOT = 3;

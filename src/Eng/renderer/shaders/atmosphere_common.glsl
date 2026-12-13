@@ -10,6 +10,7 @@
 #ifndef ENABLE_CLOUDS_CURL
     #define ENABLE_CLOUDS_CURL 1
 #endif
+
 #ifndef ENABLE_SHADOW_MAP
     #define ENABLE_SHADOW_MAP 1
 #endif
@@ -111,15 +112,15 @@ float PhaseMie(const float costh, float g) {
 }
 
 const float WrenningePhaseScale = 0.9;
-const vec2 WrenningePhaseParameters = vec2(-0.2, 0.8);
+const vec2 CloudPhaseParameters = vec2(-0.2, 0.8);
 
 float HenyeyGreenstein(const float mu, const float g) {
     return (1.0 - g * g) / (pow(1.0 + g * g - 2.0 * g * mu, 1.5) * 4.0 * M_PI);
 }
 
 float CloudPhaseFunction(const float mu) {
-    return mix(HenyeyGreenstein(mu, WrenningePhaseParameters.x),
-               HenyeyGreenstein(mu, WrenningePhaseParameters.y), 0.7);
+    return mix(HenyeyGreenstein(mu, CloudPhaseParameters.x),
+               HenyeyGreenstein(mu, CloudPhaseParameters.y), 0.7);
 }
 
 vec3 PhaseWrenninge(float mu) {
@@ -135,8 +136,8 @@ vec3 PhaseWrenninge(float mu) {
 // dC is the low lod sample of density at the given sample position.
 float GetLightEnergy(const float dl, const float dC, const vec3 phase_probability) {
     // Wrenninge multi scatter approximation
-    const vec3 exp_scale = vec3(0.8, 0.1, 0.002);
-    const vec3 total_scale = vec3(2.0, 0.8, 0.4);
+    const vec3 exp_scale = vec3(SKY_CLOUD_EXP_SCALE_R, SKY_CLOUD_EXP_SCALE_G, SKY_CLOUD_EXP_SCALE_B);
+    const vec3 total_scale = vec3(SKY_CLOUD_GAIN_R, SKY_CLOUD_GAIN_G, SKY_CLOUD_GAIN_B);
     const vec3 intensity_curve = exp(-dl * exp_scale);
     return dot(total_scale * phase_probability, intensity_curve);
 }
@@ -285,10 +286,20 @@ float GetDensityHeightGradientForPoint(float height, float cloud_type) {
            smoothstep(cloudGradient.z, cloudGradient.w, height);
 }
 
+#ifndef CLOUDS_EDGE_SHARPNESS
+    #define CLOUDS_EDGE_SHARPNESS 0.92
+#endif
+
 float GetCloudsDensity(sampler2D weather_tex, sampler2D curl_tex, sampler3D noise3d_tex, vec3 local_position, out float out_local_height, out float out_height_fraction, out vec3 out_up_vector) {
     out_local_height = AtmosphereHeight(local_position, out_up_vector);
     out_height_fraction =
         (out_local_height - g_shrd_data.atmosphere.clouds_height_beg) / (g_shrd_data.atmosphere.clouds_height_end - g_shrd_data.atmosphere.clouds_height_beg);
+
+    // Out of the shell band the density is provably 0 (gradient zeroes below the base, explicit
+    // test above it), so do not pay for the weather fetch to discard it later.
+    if (out_height_fraction < 0.0 || out_height_fraction > 1.0) {
+        return 0.0;
+    }
 
     const vec2 weather_uv = SKY_CLOUDS_OFFSET_SCALE * vec2(local_position.x + g_shrd_data.atmosphere.clouds_offset_x,
                                                            local_position.z + g_shrd_data.atmosphere.clouds_offset_z);
@@ -318,8 +329,10 @@ float GetCloudsDensity(sampler2D weather_tex, sampler2D curl_tex, sampler3D nois
     local_position.xz += vec2(g_shrd_data.atmosphere.clouds_flutter_x, g_shrd_data.atmosphere.clouds_flutter_z);
 
     const float noise_read = textureLod(noise3d_tex, local_position, 0.0).x;
+    const float edge_min = 0.6 * noise_read;
+    const float edge_width = max((1.0 - edge_min) * (1.0 - CLOUDS_EDGE_SHARPNESS), 1e-4);
     return 3.0 * mix(max(0.0, 1.0 - cloud_type * 2.0), 1.0, out_height_fraction) *
-           remap(cloud_coverage, 0.6 * noise_read);
+           saturate((cloud_coverage - edge_min) / edge_width);
 }
 
 float TraceCloudShadow(sampler2D weather_tex, sampler2D curl_tex, sampler3D noise3d_tex, sampler2D moments_b0, sampler2D moments_b1234, const float rand_offset, vec3 ray_start, const vec3 ray_dir) {
@@ -338,20 +351,23 @@ float TraceCloudShadow(sampler2D weather_tex, sampler2D curl_tex, sampler3D nois
 
             float local_height, height_fraction;
             vec3 up_vector;
-            const float local_density = GetCloudsDensity(weather_tex, curl_tex, noise3d_tex, pos, local_height, height_fraction, up_vector);
-            density += local_density;
+            density += GetCloudsDensity(weather_tex, curl_tex, noise3d_tex, pos, local_height, height_fraction, up_vector);
             ray_time += StepSize;
         }
 
-        absorbance = density * StepSize;
+        absorbance = SKY_CLOUD_EXTINCTION * density * StepSize;
     }
+    const float SHADOW_OFFSET = 64.0;
+    const float MOMENTS_BIAS = 0.075;
+#else // ENABLE_SHADOW_RAY
+    const float SHADOW_OFFSET = 0.0;
+    const float MOMENTS_BIAS = 0.15;
 #endif // ENABLE_SHADOW_RAY
 
 #if ENABLE_SHADOW_MAP
     if (clouds_intersection.w > 0) {
-        // Skip 64 units raymarched above
-        const float clouds_beg = max(clouds_intersection.w - 64.0, 0.001);
-
+        // Moments axis runs from the deck bottom; the near ray covered the first 64 units
+        // above the sample, so the resolve takes the complement above them.
         vec3 shadow_uvs = (g_shrd_data.cloud_sh_clip_from_world * vec4(ray_start, 1.0)).xyz;
         shadow_uvs.xy = RadialWarp(shadow_uvs.xy, 0.5);
         shadow_uvs.xy = 0.5 * shadow_uvs.xy + 0.5;
@@ -363,8 +379,12 @@ float TraceCloudShadow(sampler2D weather_tex, sampler2D curl_tex, sampler3D nois
         moments.b0 = textureLod(moments_b0, shadow_uvs.xy, 0.0).x;
         moments.b1234 = textureLod(moments_b1234, shadow_uvs.xy, 0.0);
 
-        const float trust_factor = 1.0 - sqr(1.0 - ray_dir.y);
-        absorbance += trust_factor * ResolveAbsorbance(clouds_beg, moments, 0.0035, 0.25).x;
+        const float trust_factor = max(1.0 - sqr(1.0 - ray_dir.y), 0.75); // floor: the collapse under-shadows the grazing dark tail
+        // beg.y is the bottom-sphere hit behind the sample: -beg.y = slant distance from the deck
+        // bottom along the light ray = the sample's coordinate on the captured axis.
+        const float axis_h = max(-clouds_intersection.y, 0.001);
+        const float shadow_moments = moments.b0 - ResolveAbsorbance(axis_h + SHADOW_OFFSET, moments, MOMENTS_BIAS, 0.25).x;
+        absorbance += trust_factor * shadow_moments;
     }
 #endif // ENABLE_SHADOW_MAP
 
@@ -403,10 +423,10 @@ vec3 IntegrateScatteringMain(const vec3 ray_start, const vec3 ray_dir, float ray
     }
 
     const float costh = dot(ray_dir, g_shrd_data.sun_dir.xyz);
-    const float phase_r = PhaseRayleigh(costh), phase_m = PhaseMie(costh, 0.85);
+    const float phase_r = PhaseRayleigh(costh), phase_m = PhaseMie(costh, SKY_MIE_G);
 
     const float moon_costh = dot(ray_dir, g_shrd_data.atmosphere.moon_dir.xyz);
-    const float moon_phase_r = PhaseRayleigh(moon_costh), moon_phase_m = PhaseMie(moon_costh, 0.85);
+    const float moon_phase_r = PhaseRayleigh(moon_costh), moon_phase_m = PhaseMie(moon_costh, SKY_MIE_G);
 
     const vec3 moon_irradiance = MoonIrradiance(g_shrd_data.sun_dir.xyz, g_shrd_data.atmosphere.moon_dir.xyz, g_shrd_data.sun_col_point.xyz);
 
@@ -432,7 +452,10 @@ vec3 IntegrateScatteringMain(const vec3 ray_start, const vec3 ray_dir, float ray
 
             const vec2 planet_intersection = PlanetIntersection(local_position, g_shrd_data.sun_dir.xyz);
             float planet_shadow = float(planet_intersection.x < 0.0);
-            if (use_clouds_shadow && planet_shadow > 0.0) {
+            // Shadow whenever the sample point sits under the layer: a shallow view ray can pass under
+            // the shell while its sun ray still goes through it, and then got no shadow at all.
+            const bool shadow_here = use_clouds_shadow || local_height < g_shrd_data.atmosphere.clouds_height_beg;
+            if (shadow_here && planet_shadow > 0.0) {
                 const float mask = saturate(-0.2 - dot(ray_dir, g_shrd_data.sun_dir.xyz));
                 planet_shadow *= mix(exp(-TraceCloudShadowBelow(moments_b0, moments_b1234, local_position, g_shrd_data.sun_dir.xyz)), 1.0, mask);
             }
@@ -452,7 +475,7 @@ vec3 IntegrateScatteringMain(const vec3 ray_start, const vec3 ray_dir, float ray
             const vec3 light_transmittance = textureLod(transmittance_lut, uv, 0.0).xyz;
 
             float cloud_shadow = 1.0;
-            if (use_clouds_shadow) {
+            if (use_clouds_shadow || local_height < g_shrd_data.atmosphere.clouds_height_beg) {
                 cloud_shadow = exp(-TraceCloudShadowBelow(moments_b0, moments_b1234, local_position, g_shrd_data.atmosphere.moon_dir.xyz));
             }
 
@@ -491,6 +514,8 @@ vec3 IntegrateScatteringMain(const vec3 ray_start, const vec3 ray_dir, float ray
         const vec2 uv = LutTransmittanceParamsToUv(local_height + g_shrd_data.atmosphere.planet_radius, view_zenith_cos_angle);
         const vec3 light_transmittance = textureLod(transmittance_lut, uv, 0.0).xyz;
 
+        // NOTE: the floor is deliberately lit by the unobstructed sun LUT - clouds shade the sky but
+        // not the floor. The PT integrator matches that choice, see PT_GROUND_CLOUD_SHADOW.
         radiance += g_shrd_data.atmosphere.ground_albedo.xyz * saturate(dot(up_vector, g_shrd_data.sun_dir.xyz)) *
                     inout_transmittance * light_transmittance * g_shrd_data.sun_col_point.xyz;
     }
@@ -612,7 +637,7 @@ vec3 IntegrateScattering(uvec3 ucoord, vec3 ray_start, const vec3 ray_dir, float
                 vec3 up_vector;
                 const float local_density = GetCloudsDensity(weather_tex, curl_tex, noise3d_tex, local_position, local_height, height_fraction, up_vector);
                 if (local_density > 0.0) {
-                    const float local_transmittance = exp(-local_density * step_size);
+                    const float local_transmittance = exp(-SKY_CLOUD_EXTINCTION * local_density * step_size);
                     const float ambient_visibility = (0.75 + 1.5 * max(0.0, height_fraction - 0.1));
 
 #if IS_DAY_TIME
@@ -620,20 +645,18 @@ vec3 IntegrateScattering(uvec3 ucoord, vec3 ray_start, const vec3 ray_dir, float
                         const vec2 planet_intersection = PlanetIntersection(local_position, g_shrd_data.sun_dir.xyz);
                         const float planet_shadow = planet_intersection.x > 0 ? 0.0 : 1.0;
                         const float cloud_shadow = TraceCloudShadow(weather_tex, curl_tex, noise3d_tex, moments_b0, moments_b1234, rand_offset_shadow, local_position, g_shrd_data.sun_dir.xyz);
-
                         clouds += total_transmittance *
                                 (planet_shadow * GetLightEnergy(cloud_shadow, local_density, phase_w) +
-                                ambient_visibility * multiscattered_lum) *
+                                SKY_CLOUD_AMBIENT_GAIN * ambient_visibility * multiscattered_lum) *
                                 (1.0 - local_transmittance) * light_transmittance * g_shrd_data.sun_col_point.xyz;
                     }
 #else
                     if (g_shrd_data.atmosphere.moon_radius > 0.0) {
                         // moon reflection contribution
                         const float cloud_shadow = TraceCloudShadow(weather_tex, curl_tex, noise3d_tex, moments_b0, moments_b1234, rand_offset_shadow, local_position, moon_dir);
-
                         clouds += moon_irradiance * total_transmittance *
                                 (GetLightEnergy(cloud_shadow, local_density, moon_phase_w) +
-                                ambient_visibility * moon_multiscattered_lum) *
+                                SKY_CLOUD_AMBIENT_GAIN * ambient_visibility * moon_multiscattered_lum) *
                                 (1.0 - local_transmittance) * moon_transmittance;
                     }
 #endif

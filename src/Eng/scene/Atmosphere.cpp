@@ -4,6 +4,11 @@
 
 #include <Ren/math/Mat.h>
 
+// Constants.inl is GLSL-flavored (uint); define the type for C++ before including it
+#define uint uint32_t
+#include "../renderer/shaders/Constants.inl"
+#undef uint
+
 namespace Eng {
 // Math
 float fast_exp(float x) {
@@ -56,7 +61,7 @@ Ren::Vec2f AtmosphereIntersection(const atmosphere_params_t &params, const Ren::
 
 // Phase functions
 float PhaseRayleigh(const float costh) { return 3 * (1 + costh * costh) / (16 * Ren::Pi<float>()); }
-float PhaseMie(const float costh, float g = 0.85f) {
+float PhaseMie(const float costh, float g = SKY_MIE_G) {
     g = fminf(g, 0.9381f);
     float k = 1.55f * g - 0.55f * g * g * g;
     float kcosth = k * costh;

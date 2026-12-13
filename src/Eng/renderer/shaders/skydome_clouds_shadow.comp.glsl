@@ -49,8 +49,8 @@ void main() {
         vec3 up_vector;
         const float local_density = GetCloudsDensity(g_weather_tex, g_curl_tex, g_noise3d_tex, local_position, local_height, height_fraction, up_vector);
         if (local_density > 0.0) {
-            const float local_absorbance = local_density * step_size;
-            UpdateMoments(local_absorbance, t - clouds_beg, moments);
+            const float local_absorbance = SKY_CLOUD_EXTINCTION * local_density * step_size;
+            UpdateMoments(local_absorbance, clouds_end - t, moments); // axis 0 at deck bottom; runtime takes the complement above the sample
         }
 
         t += step_size;

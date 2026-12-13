@@ -92,7 +92,7 @@ struct EnvironmentWeak {
 // TODO: use persistent mapping of stage buffers
 struct DrawList {
     render_settings_t render_settings = {};
-    uint32_t frame_index = 0;
+    uint32_t frame_index = 0, accum_epoch = 0;
     Ren::Camera draw_cam, ext_cam;
     EnvironmentWeak env;
     frontend_info_t frontend_info;

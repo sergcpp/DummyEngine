@@ -23,7 +23,7 @@
 #else
     #define ENABLE_RAY_JITTER 0
     #define ENABLE_SUN_DISK 0
-    #define ENABLE_SHADOW_RAY 0
+    #define ENABLE_SHADOW_RAY 1
 #endif
 
 #include "atmosphere_common.glsl"
