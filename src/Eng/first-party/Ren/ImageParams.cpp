@@ -25,7 +25,7 @@ Ren::eFormat Ren::Format(std::string_view name) {
 }
 
 bool Ren::IsCompressedFormat(const eFormat format) {
-    static_assert(int(eFormat::_Count) == 67, "Update the list below!");
+    static_assert(int(eFormat::_Count) == 68, "Update the list below!");
     switch (format) {
     case eFormat::BC1:
     case eFormat::BC1_srgb:

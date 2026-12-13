@@ -42,7 +42,7 @@ static_assert(std::size(g_img_usage_per_state) == int(eResState::_Count));
 } // namespace Ren
 
 int Ren::GetBlockLenBytes(const eFormat format) {
-    static_assert(int(eFormat::_Count) == 67, "Update the list below!");
+    static_assert(int(eFormat::_Count) == 68, "Update the list below!");
     switch (format) {
     case eFormat::BC1:
     case eFormat::BC1_srgb:
