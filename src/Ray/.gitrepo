@@ -5,8 +5,8 @@
 ;
 [subrepo]
 	remote = Ray
-	branch = sky_update
-	commit = 3c21cd099107a14e925119292e62b9433cf60ceb
-	parent = 108b530f20d4ce5b60ca62daf3dbc2302d79ab7e
+	branch = master
+	commit = 4ad6f36aba467313e0dc805e84ae2fe0b3e861d6
+	parent = 2ada2b5823e45a2b99620754522abf94a452b4b5
 	method = merge
 	cmdver = 0.4.9
