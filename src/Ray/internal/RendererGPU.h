@@ -167,7 +167,7 @@ class Renderer : public RendererBase {
     // the padded range offsets shade reads, the per-(bucket, key) histogram + scatter cursors grid,
     // and the per-slot mix-chain weight the key computes for the shade variants
     Buffer bucket_keys_buf_, bucket_perm_buf_, bucket_scratch_buf_, bucket_grid_buf_, bucket_mix_weights_buf_;
-    // (bucket, key) grid row stride: max(materials, lights) + 1, from the scene (0 = not sized yet)
+    // (bucket, key) grid row stride: material count + 1, from the scene (0 = not sized yet)
     uint32_t key_space_ = 0;
 
     static_assert(BUCKET_SCRATCH_SIZE == NUM_SHADING_BUCKETS + 1,
@@ -175,11 +175,12 @@ class Renderer : public RendererBase {
 
     Buffer temp_cache_data_buf_, temp_lock_buf_;
 
-    Buffer pixel_readback_buf_, base_color_readback_buf_, depth_normals_readback_buf_;
+    Buffer pixel_readback_buf_, base_color_readback_buf_, depth_normals_readback_buf_, variance_readback_buf_;
     mutable bool pixel_readback_is_tonemapped_ = false;
-    mutable bool frame_dirty_ = true, base_color_dirty_ = true, depth_normals_dirty_ = true;
+    mutable bool frame_dirty_ = true, base_color_dirty_ = true, depth_normals_dirty_ = true, variance_dirty_ = true;
 
-    const color_rgba_t *frame_pixels_ = nullptr, *base_color_pixels_ = nullptr, *depth_normals_pixels_ = nullptr;
+    const color_rgba_t *frame_pixels_ = nullptr, *base_color_pixels_ = nullptr, *depth_normals_pixels_ = nullptr,
+                       *variance_pixels_ = nullptr;
     std::vector<shl1_data_t> sh_data_host_;
 
     Buffer unet_weights_;
@@ -311,7 +312,7 @@ class Renderer : public RendererBase {
     void kernel_BucketScatter(CommandBuffer cmd_buf, const Buffer &indir_args, int indir_args_index,
                               const Buffer &counters, int counter_index, const Buffer &keys, const Buffer &inout_grid,
                               const Buffer &out_perm);
-    // The (bucket, key) grid and the perm's pad slack scale with the scene's material/light counts,
+    // The (bucket, key) grid and the perm's pad slack scale with the scene's material count,
     // so they are sized (and re-sized) from the scene, not from the resolution.
     void EnsureBucketPartition_(uint32_t materials_count);
     uint32_t BucketPermEntries_() const;
@@ -442,6 +443,9 @@ inline Ray::NS::Renderer::~Renderer() {
     if (depth_normals_readback_buf_) {
         depth_normals_readback_buf_.Unmap();
     }
+    if (variance_readback_buf_) {
+        variance_readback_buf_.Unmap();
+    }
 }
 
 inline Ray::SceneBase *Ray::NS::Renderer::CreateScene() {
@@ -514,6 +518,13 @@ inline void Ray::NS::Renderer::Resize(const int w, const int h) {
     depth_normals_readback_buf_ = Buffer{"Depth Normals Stage Buf", ctx_.get(), eBufType::Readback,
                                          uint32_t(round_up(4 * w * sizeof(float), ImageDataPitchAlignment) * h)};
     depth_normals_pixels_ = (const color_rgba_t *)depth_normals_readback_buf_.Map(true /* persistent */);
+    if (variance_readback_buf_) {
+        variance_readback_buf_.Unmap();
+        variance_pixels_ = nullptr;
+    }
+    variance_readback_buf_ = Buffer{"Variance Stage Buf", ctx_.get(), eBufType::Readback,
+                                    uint32_t(round_up(4 * w * sizeof(float), ImageDataPitchAlignment) * h)};
+    variance_pixels_ = (const color_rgba_t *)variance_readback_buf_.Map(true /* persistent */);
 
     prim_rays_buf_ =
         Buffer{"Primary Rays", ctx_.get(), eBufType::Storage, uint32_t(sizeof(Types::ray_data_t) * num_pixels)};

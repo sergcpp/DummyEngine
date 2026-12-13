@@ -61,6 +61,7 @@ set(RENDERER_SOURCES    renderer/BlueNoise_Heitz.h
                         renderer/BlueNoise_Wolfe.cpp
                         renderer/CDFUtils.h
                         renderer/CDFUtils.cpp
+                        renderer/capture.h
                         renderer/ParseJs.h
                         renderer/ParseJs.cpp
                         renderer/PrimDraw.h
@@ -106,6 +107,8 @@ set(FRAMEGRAPH_SOURCES  renderer/framegraph/FgBuilder.h
 
 set(EXECUTORS_SOURCES   renderer/executors/ExBuildAccStructures.h
                         renderer/executors/ExBuildAccStructures.cpp
+                        renderer/executors/ExCaptureFrame.h
+                        renderer/executors/ExCaptureFrame.cpp
                         renderer/executors/ExDebugOIT.h
                         renderer/executors/ExDebugOIT.cpp
                         renderer/executors/ExDebugProbes.h

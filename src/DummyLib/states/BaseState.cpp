@@ -1,6 +1,7 @@
 ﻿#include "BaseState.h"
 
 #include <cctype>
+#include <cmath>
 
 #include <filesystem>
 #include <fstream>
@@ -41,6 +42,7 @@
 #include <Ren/Vk/VKCtx.h>
 #endif
 
+#include "../DatasetDump.h"
 #include "../Viewer.h"
 #include "../widgets/FontStorage.h"
 
@@ -52,6 +54,25 @@ extern const uint32_t *transform_luts[];
 namespace RendererInternal {
 extern const int TaaSampleCountStatic;
 }
+
+namespace {
+/// Dataset subdirectory for a run: `--dump-tag`, else the scene file name without extension
+std::string DumpTag(const AppParams &params) {
+    std::string tag = params.dump_tag;
+    if (tag.empty()) {
+        tag = params.scene_name;
+        const size_t slash = tag.find_last_of("/\\");
+        if (slash != std::string::npos) {
+            tag = tag.substr(slash + 1);
+        }
+        const size_t dot = tag.find_last_of('.');
+        if (dot != std::string::npos) {
+            tag = tag.substr(0, dot);
+        }
+    }
+    return tag;
+}
+} // namespace
 
 namespace BaseStateInternal {
 const bool USE_TWO_THREADS = true;
@@ -911,8 +932,9 @@ bool BaseState::LoadScene(std::string_view name) {
     OnPostloadScene(js_scene);
 
     orig_settings_ = renderer_->settings;
-    if (!viewer_->app_params.ref_name.empty()) {
-        // Set to lower settings for faster loading
+    if (!viewer_->app_params.ref_name.empty() || (DumpRequested() && !viewer_->app_params.dump_rt)) {
+        // Set to lower settings for faster loading. Realtime datasets keep the preset quality: the
+        // upscaler is supposed to learn from the same buffers the shipped pipeline produces
         renderer_->settings.reflections_quality = Eng::eReflectionsQuality::Off;
         renderer_->settings.gi_quality = Eng::eGIQuality::Off;
         renderer_->settings.gi_cache_update_mode = Eng::eGICacheUpdateMode::Off;
@@ -928,7 +950,7 @@ bool BaseState::LoadScene(std::string_view name) {
 }
 
 void BaseState::OnPreloadScene(Sys::JsObjectP &js_scene) {
-    if (!viewer_->app_params.ref_name.empty()) {
+    if (!viewer_->app_params.ref_name.empty() || DumpRequested()) {
         // Increase texture streaming speed if we are capturing
         scene_manager_->StopTextureLoaderThread();
         scene_manager_->StartTextureLoaderThread(24 /* requests */, 16 /* mips */);
@@ -939,7 +961,7 @@ void BaseState::OnPostloadScene(Sys::JsObjectP &js_scene) {
     // trigger probes update
     probes_dirty_ = false;
 
-    if (!viewer_->app_params.ref_name.empty()) {
+    if (!viewer_->app_params.ref_name.empty() || DumpRequested()) {
         Ren::ImgParams params;
         params.w = viewer_->width;
         params.h = viewer_->height;
@@ -1075,7 +1097,7 @@ void BaseState::Draw() {
             invalidate_view_ = true;
             viewer_->app_params.pt = false;
         }
-        if (!viewer_->app_params.ref_name.empty() && capture_state_ == eCaptureState::None) {
+        if ((!viewer_->app_params.ref_name.empty() || DumpRequested()) && capture_state_ == eCaptureState::None) {
             if (USE_TWO_THREADS) {
                 std::unique_lock<std::mutex> lock(mtx_);
                 while (notified_) {
@@ -1101,7 +1123,26 @@ void BaseState::Draw() {
     if (capture_state_ != eCaptureState::None) {
         if (use_pt_) {
             const int iteration = ray_reg_ctx_.empty() ? 0 : ray_reg_ctx_[0][0].iteration;
-            if (iteration < viewer_->app_params.pt_max_samples) {
+            if (DumpRequested()) {
+                if (!DumpDatasetLevels(iteration)) {
+                    viewer_->exit_status = -1;
+                    viewer_->Quit();
+                    return;
+                }
+                if (dump_level_ >= int(viewer_->app_params.dump_spp.size())) {
+                    if (dump_frame_ < DumpFrameCount()) {
+                        // Next camera-path frame: re-pose synchronously so the Clear_PT() in the
+                        // view sync below restarts accumulation before the next dump check
+                        PoseCamFrame(dump_frame_);
+                        dump_level_ = 0;
+                    } else {
+                        log_->Info("Dataset dump finished (%i frame(s), %i samples)", dump_frame_, iteration);
+                        viewer_->Quit();
+                        return;
+                    }
+                }
+                render_target = capture_result_;
+            } else if (iteration < viewer_->app_params.pt_max_samples) {
                 render_target = capture_result_;
                 log_->Info("Capturing iteration #%i", iteration);
             } else {
@@ -1141,6 +1182,13 @@ void BaseState::Draw() {
                 log_->Info("Warmup iteration #%i", renderer_->accumulated_frames());
                 if (renderer_->accumulated_frames() >= 64) {
                     capture_state_ = eCaptureState::Started;
+                    if (RealtimeDumpRequested()) {
+                        renderer_->frame_capture().Enable((1 << int(Eng::FrameCapture::PLANE_COUNT)) - 1);
+                        if (viewer_->app_params.exposure) {
+                            renderer_->set_pre_exposure(std::exp2(viewer_->app_params.exposure.value()));
+                        }
+                        renderer_->invalidate_framegraph();
+                    }
                     if (USE_TWO_THREADS) {
                         std::unique_lock<std::mutex> lock(mtx_);
                         while (notified_) {
@@ -1159,20 +1207,27 @@ void BaseState::Draw() {
             } else if (capture_state_ == eCaptureState::Started) {
                 if (!cam_frames_.empty() && cam_frame_ - 1 < int(cam_frames_.size())) {
                     log_->Info("Capturing dyn iteration #%i", cam_frame_);
-                    if (cam_frame_ >= 1) {
+                    if (cam_frame_ >= 1 && !RealtimeDumpRequested()) {
                         const int status = WriteAndValidateCaptureResult(cam_frame_ - 1);
                         if (status != 0) {
                             viewer_->exit_status = status;
                         }
                     }
                     ++cam_frame_;
-                } else if (cam_frames_.empty() &&
-                           renderer_->accumulated_frames() < RendererInternal::TaaSampleCountStatic) {
+                } else if (cam_frames_.empty() && renderer_->accumulated_frames() < RealtimeTakeFrames()) {
                     log_->Info("Capturing iteration #%i", renderer_->accumulated_frames());
+                } else if (RealtimeDumpRequested() && rt_dump_written_ < RealtimeTakeFrames() &&
+                           renderer_->accumulated_frames() < RealtimeTakeFrames() + 4) {
+                    // The captured copies lag one rendered frame behind, so the take has to keep
+                    // rendering until its last frame has been written out
+                    log_->Info("Waiting for the last captured frame (%i/%i)", rt_dump_written_, RealtimeTakeFrames());
                 } else {
                     cam_frame_ = -1;
                     log_->Info("Capture finished! (%i frames)", renderer_->accumulated_frames());
-                    if (cam_frames_.empty()) {
+                    if (RealtimeDumpRequested()) {
+                        log_->Info("Dataset rt dump finished (%i frame(s), tag %s)", rt_dump_written_,
+                                   DumpTag(viewer_->app_params).c_str());
+                    } else if (cam_frames_.empty()) {
                         viewer_->exit_status = WriteAndValidateCaptureResult(-1);
                     } else {
                         std::string provided_str;
@@ -1292,6 +1347,11 @@ void BaseState::Draw() {
             /*if (main_view_lists_[back_list].frame_index != 0)*/ {
                 renderer_->ExecuteDrawList(main_view_lists_[back_list], scene_manager_->persistent_data(),
                                            render_target, true);
+            }
+            if (RealtimeDumpRequested() && !DumpRealtimeFrames()) {
+                viewer_->exit_status = -1;
+                viewer_->Quit();
+                return;
             }
         } else {
             Draw_PT(render_target);
@@ -1522,7 +1582,7 @@ void BaseState::InitRenderer_PT() {
         Ray::settings_t s;
         s.w = ren_ctx_->w();
         s.h = ren_ctx_->h();
-        s.use_spatial_cache = viewer_->app_params.ref_name.empty();
+        s.use_spatial_cache = viewer_->app_params.ref_name.empty() && !DumpRequested();
         if (!viewer_->app_params.device_name.empty()) {
             s.preferred_device = viewer_->app_params.device_name.c_str();
         }
@@ -2119,7 +2179,8 @@ void BaseState::SetupView_PT(const Ren::Vec3f &origin, const Ren::Vec3f &fwd, co
     cam_desc.lens_blades = scene_manager_->main_cam().lens_blades;
 
     const float desired_exposure = log2f(renderer_->readback_exposure());
-    if (renderer_->readback_exposure() > 0 && std::abs(cam_desc.exposure - desired_exposure) > 4.0f) {
+    if (!DumpRequested() && renderer_->readback_exposure() > 0 &&
+        std::abs(cam_desc.exposure - desired_exposure) > 4.0f) {
 #if defined(REN_VK_BACKEND)
         if (ray_renderer_->type() == Ray::eRendererType::Vulkan) {
             ray_renderer_->set_command_buffer(
@@ -2146,8 +2207,22 @@ void BaseState::SetupView_PT(const Ren::Vec3f &origin, const Ren::Vec3f &fwd, co
     }
 
     if (invalidate_view_) {
-        cam_desc.exposure = desired_exposure;
         renderer_->set_pre_exposure(renderer_->readback_exposure());
+    }
+    if (DumpRequested()) {
+        // One fixed gain for the whole accumulation: realtime autoexposure would rescale a group's
+        // noisy and target frames differently. Keep the scene exposure rather than 1.0 - the
+        // renderer bakes 2^exposure into full_buf_ (RendererCPU.h:822), so that is the range the
+        // UNet and its fixed transfer constants are used to.
+        cam_desc.exposure = viewer_->app_params.exposure.value_or(cam_desc.exposure);
+        // Dumped frames must be non-adaptive by construction, not by default: pixels terminating on a
+        // variance estimate would make the dumped variance alpha circular and break the noise ~ 1/N
+        // statistics of the levels. min_samples = -1 also keeps the simple (non-ADAPTIVE) raygen
+        // pipeline variant selected (RendererGPU_kernels.h:80).
+        cam_desc.variance_threshold = 0.0f;
+        cam_desc.min_samples = -1;
+    } else if (invalidate_view_) {
+        cam_desc.exposure = desired_exposure;
     }
 
     ray_scene_->SetCamera(Ray::CameraHandle{0}, cam_desc);
@@ -2302,7 +2377,7 @@ void BaseState::Draw_PT(const Ren::ImageHandle target) {
     }
 
     if (Ray::RendererSupportsMultithreading(ray_renderer_->type())) {
-        if (viewer_->app_params.ref_name.empty()) {
+        if (viewer_->app_params.ref_name.empty() && !DumpRequested()) {
             // Unfortunatedly has to happen in lockstep with rendering
             threads_->Enqueue(*update_cache_tasks_).wait();
             ray_renderer_->ResolveSpatialCache(*ray_scene_, parallel_for);
@@ -2355,6 +2430,222 @@ void BaseState::Draw_PT(const Ren::ImageHandle target) {
                                      scene_manager_->main_cam().min_exposure, scene_manager_->main_cam().max_exposure,
                                      ray_reg_ctx_[0][0].iteration > 1 ? 0.15f : -1.0f, target, false, true);
     }
+}
+
+bool BaseState::DumpRequested() const { return !viewer_->app_params.dump_dir.empty(); }
+
+int BaseState::DumpFrameCount() const {
+    if (cam_frames_.empty()) {
+        return 1;
+    }
+    const int count = int(cam_frames_.size());
+    return viewer_->app_params.dump_frames > 0 ? std::min(viewer_->app_params.dump_frames, count) : count;
+}
+
+void BaseState::PoseCamFrame(const int /*index*/) {
+    // cam_frames_ is only populated by DrawTest, which overrides this
+}
+
+bool BaseState::DumpDatasetLevels(const int iteration) {
+    const AppParams &params = viewer_->app_params;
+    if (iteration <= 0 || dump_level_ >= int(params.dump_spp.size())) {
+        return true;
+    }
+
+    const auto [res_x, res_y] = ray_renderer_->size();
+
+    Ray::camera_desc_t pt_cam;
+    ray_scene_->GetCamera(Ray::CameraHandle{0}, pt_cam);
+
+    const Ren::Camera &cam = scene_manager_->main_cam();
+
+    const std::string tag = DumpTag(params);
+
+    while (dump_level_ < int(params.dump_spp.size()) && iteration >= params.dump_spp[dump_level_]) {
+        Dataset::frame_desc_t desc;
+        desc.dir = params.dump_dir;
+        desc.tag = tag;
+        desc.scene = params.scene_name;
+        desc.levels = params.dump_spp;
+        desc.frame = dump_frame_;
+        desc.level = dump_level_;
+        desc.spp = params.dump_spp[dump_level_];
+        desc.accumulated = iteration;
+        desc.width = res_x;
+        desc.height = res_y;
+        // The dumped color already has this gain baked in; the trainer normalizes per group, but the
+        // value must stay constant across the levels of a frame for those groups to be comparable
+        desc.exposure = pt_cam.exposure;
+        desc.spatial_cache = ray_renderer_->is_spatial_caching_enabled();
+        desc.fov = cam.angle();
+        desc.sensor_height = cam.sensor_height;
+        desc.fstop = cam.fstop;
+        desc.focus_distance = cam.focus_distance;
+        const auto store_pos = [](const Ren::Vec3f &v, float *out) { memcpy(out, ValuePtr(v), 3 * sizeof(float)); };
+        store_pos(cam.world_position(), desc.cam_origin);
+        store_pos(-cam.view_dir(), desc.cam_fwd);
+        store_pos(cam.up(), desc.cam_up);
+
+        std::vector<Dataset::plane_t> planes(3);
+        const Ray::color_data_rgba_t hdr_src = ray_renderer_->get_raw_pixels_ref();
+        const Ray::color_data_rgba_t var_src = ray_renderer_->get_aux_pixels_ref(Ray::eAUXBuffer::Variance);
+        planes[0].feature = "hdr";
+        planes[0].src.px = hdr_src.ptr;
+        planes[0].src.pitch = hdr_src.pitch;
+        planes[1].feature = "alb";
+        planes[1].src.px = ray_renderer_->get_aux_pixels_ref(Ray::eAUXBuffer::BaseColor).ptr;
+        planes[1].src.pitch = ray_renderer_->get_aux_pixels_ref(Ray::eAUXBuffer::BaseColor).pitch;
+        planes[2].feature = "nrm";
+        planes[2].src.px = ray_renderer_->get_aux_pixels_ref(Ray::eAUXBuffer::DepthNormals).ptr;
+        planes[2].src.pitch = ray_renderer_->get_aux_pixels_ref(Ray::eAUXBuffer::DepthNormals).pitch;
+        for (Dataset::plane_t &plane : planes) {
+            plane.channels = 3;
+            plane.src.w = res_x;
+            plane.src.h = res_y;
+        }
+        // DepthNormals.w already carries the primary hit distance (both the shaders and CoreSIMD)
+        planes[2].channels = 4;
+        // Fold the split-stream accumulation variance (max over channels, same reduction as the
+        // renderer's own adaptive gate) into the color plane's alpha: the dataset then carries a
+        // measured noise level per pixel for every dumped level
+        std::vector<Ray::color_rgba_t> hdr_with_var;
+        if (var_src.ptr) {
+            hdr_with_var.resize(size_t(res_x) * size_t(res_y));
+            for (int y = 0; y < res_y; ++y) {
+                const Ray::color_rgba_t *const hdr_row = hdr_src.ptr + size_t(hdr_src.pitch) * y;
+                const Ray::color_rgba_t *const var_row = var_src.ptr + size_t(var_src.pitch) * y;
+                Ray::color_rgba_t *const out_row = hdr_with_var.data() + size_t(res_x) * y;
+                for (int x = 0; x < res_x; ++x) {
+                    out_row[x] = hdr_row[x];
+                    out_row[x].v[3] = std::max(std::max(var_row[x].v[0], var_row[x].v[1]), var_row[x].v[2]);
+                }
+            }
+            planes[0].src.px = hdr_with_var.data();
+            planes[0].src.pitch = res_x;
+            planes[0].channels = 4;
+        } else {
+            log_->Warning("Renderer provided no variance buffer: hdr plane dumped without alpha");
+        }
+
+        std::string error;
+        std::vector<Dataset::stats_t> stats;
+        if (!Dataset::WriteFrame(error, desc, planes, stats)) {
+            log_->Error("Dataset dump failed: %s", error.c_str());
+            return false;
+        }
+
+        log_->Info("Dataset f%04d %i/%i spp=%i (accum %i) exp=%.2fEV  hdr [%.4f..%.2f] mean %.4f%s  alb mean %.3f  "
+                   "nrm mean %.3f  var.a [%.5f..%.5f]  depth.a [%.1f..%.1f]",
+                   desc.frame, desc.level + 1, int(params.dump_spp.size()), desc.spp, desc.accumulated, desc.exposure,
+                   stats[0].min, stats[0].max, stats[0].mean, stats[0].invalid ? " NON-FINITE" : "", stats[1].mean,
+                   stats[2].mean, stats[0].amin, stats[0].amax, stats[2].amin, stats[2].amax);
+
+        ++dump_level_;
+        if (dump_level_ == int(params.dump_spp.size())) {
+            ++dump_frame_;
+        }
+    }
+    return true;
+}
+
+bool BaseState::RealtimeDumpRequested() const {
+    return DumpRequested() && viewer_->app_params.dump_rt;
+}
+
+/// Frames the realtime take renders, which is also the number of `levels` of the dataset group.
+/// Image tests keep the full static TSR accumulation; a dataset take can stop earlier.
+int BaseState::RealtimeTakeFrames() const {
+    const int full = !cam_frames_.empty() ? int(cam_frames_.size()) : RendererInternal::TaaSampleCountStatic;
+    if (!RealtimeDumpRequested() || viewer_->app_params.dump_frames <= 0) {
+        return full;
+    }
+    return std::min(viewer_->app_params.dump_frames, full);
+}
+
+/// Writes the realtime captures that landed since the previous call. The framegraph copies lag one
+/// rendered frame behind, so the take keeps running until its last frame is on disk.
+bool BaseState::DumpRealtimeFrames() {
+    const Eng::FrameCapture &capture = renderer_->frame_capture();
+    const Eng::FrameCapture::Frame &src = capture.Latest();
+    if (!src.valid() || src.engine_frame == rt_dump_land_ || rt_dump_written_ >= RealtimeTakeFrames()) {
+        return true;
+    }
+    rt_dump_land_ = src.engine_frame;
+
+    const AppParams &params = viewer_->app_params;
+    const int total = RealtimeTakeFrames();
+    const Ren::Camera &cam = scene_manager_->main_cam();
+
+    Dataset::frame_desc_t desc;
+    desc.renderer = Dataset::frame_desc_t::renderer_e::Realtime;
+    desc.dir = params.dump_dir;
+    desc.tag = DumpTag(params);
+    desc.scene = params.scene_name;
+    desc.levels.resize(total);
+    for (int i = 0; i < total; ++i) {
+        desc.levels[i] = i + 1;
+    }
+    desc.frame = rt_dump_written_;
+    desc.level = rt_dump_written_;
+    // Each dataset frame is one rendered frame; for a still camera it is also the N-frame accumulation
+    desc.spp = rt_dump_written_ + 1;
+    desc.accumulated = rt_dump_written_ + 1;
+    desc.width = src.width;
+    desc.height = src.height;
+    // MAIN COLOR carries pre_exposure (compress_hdr in gbuffer_shade), like the PT buffer's 2^EV
+    desc.exposure = std::log2(renderer_->readback_exposure());
+    desc.fov = cam.angle();
+    desc.sensor_height = cam.sensor_height;
+    desc.fstop = cam.fstop;
+    desc.focus_distance = cam.focus_distance;
+    const auto store_pos = [](const Ren::Vec3f &v, float *out) { memcpy(out, ValuePtr(v), 3 * sizeof(float)); };
+    store_pos(cam.world_position(), desc.cam_origin);
+    store_pos(-cam.view_dir(), desc.cam_fwd);
+    store_pos(cam.up(), desc.cam_up);
+
+    desc.realtime.render_w = src.width;
+    desc.realtime.render_h = src.height;
+    desc.realtime.display_w = ren_ctx_->w();
+    desc.realtime.display_h = ren_ctx_->h();
+    desc.realtime.res_scale = renderer_->settings.resolution_scale;
+    desc.realtime.taa_mode = int(renderer_->settings.taa_mode);
+    desc.realtime.jitter[0] = src.jitter[0];
+    desc.realtime.jitter[1] = src.jitter[1];
+    desc.realtime.near_z = cam.near();
+    desc.realtime.far_z = cam.far();
+
+    static const char *features[int(Eng::FrameCapture::PLANE_COUNT)] = {"hdr", "alb", "nrm", "dep", "vel"};
+
+    std::vector<Dataset::plane_t> planes;
+    for (int p = 0; p < int(Eng::FrameCapture::PLANE_COUNT); ++p) {
+        if (!src.plane[p]) {
+            continue;
+        }
+        Dataset::plane_t &plane = planes.emplace_back();
+        plane.feature = features[p];
+        plane.src.px = reinterpret_cast<const Ray::color_rgba_t *>(src.plane[p]);
+        plane.src.w = src.width;
+        plane.src.h = src.height;
+        plane.src.pitch = src.pitch;
+        plane.channels = (p == int(Eng::FrameCapture::PLANE_DEPTH)) ? 1 : 3;
+#if defined(REN_GL_BACKEND)
+        plane.flip_y = true;
+#endif
+    }
+
+    std::string error;
+    std::vector<Dataset::stats_t> stats;
+    if (!Dataset::WriteFrame(error, desc, planes, stats)) {
+        log_->Error("Dataset dump failed: %s", error.c_str());
+        return false;
+    }
+
+    ++rt_dump_written_;
+
+    log_->Info("Dataset rt f%04d %i/%i (engine %i) jitter [%.3f, %.3f] exp=%.2fEV  hdr [%.4f..%.2f] mean %.4f%s",
+               desc.frame, rt_dump_written_, total, src.engine_frame, src.jitter[0], src.jitter[1], desc.exposure,
+               stats[0].min, stats[0].max, stats[0].mean, stats[0].invalid ? " NON-FINITE" : "");
+    return true;
 }
 
 void BaseState::ReloadSceneResources() {

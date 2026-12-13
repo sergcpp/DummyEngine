@@ -58,6 +58,8 @@ class DrawTest final : public BaseState {
 
     void SaveScene(Sys::JsObjectP &js_scene) override;
 
+    void PoseCamFrame(int index) override;
+
     void DrawUI(Gui::Renderer *r, Gui::BaseElement *root) override;
 
     void TestUpdateAnims(float delta_time_s);

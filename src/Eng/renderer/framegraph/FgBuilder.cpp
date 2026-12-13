@@ -1178,6 +1178,13 @@ void Eng::FgBuilder::Compile(Ren::Span<const std::variant<FgBufRWHandle, FgImgRW
             }
         }
 
+        // A node writing several backbuffer sources (e.g. the frame-capture node) must be traversed
+        // once: duplicated entries end up in reordered_nodes_, which makes BuildResourceLinkedLists
+        // visit the same usage twice and self-link it (next_use == self -> infinite transition walk)
+        std::sort(std::begin(written_in_nodes), std::end(written_in_nodes));
+        written_in_nodes.erase(std::unique(std::begin(written_in_nodes), std::end(written_in_nodes)),
+                               std::end(written_in_nodes));
+
         for (FgNode *node : written_in_nodes) {
             TraverseNodeDependencies_r(node, 0, reordered_nodes_);
         }

@@ -11,6 +11,7 @@ extern "C" {
 
 #include "../scene/SceneData.h"
 #include "PrimDraw.h"
+#include "capture.h"
 #include "framegraph/FgBuilder.h"
 
 #include "executors/ExPostprocess.h"
@@ -52,6 +53,10 @@ class Renderer {
     void invalidate_accumulation() { ++accum_epoch_; accumulated_frames_ = 0; }
 
     void invalidate_framegraph() { cached_settings_ = {}; }
+
+    /// CPU copy of the renderer's internal buffers (offline datasets, see capture.h). Enabling or
+    /// disabling it changes the framegraph, so the caller has to invalidate it around the change.
+    FrameCapture &frame_capture() { return capture_; }
 
     float readback_exposure() const {
         if (ex_read_exposure_.exposure() > 0.0f) {
@@ -182,6 +187,7 @@ class Renderer {
 
     ExReadExposure ex_read_exposure_;
     ExPostprocess::Args ex_postprocess_args_;
+    FrameCapture capture_;
 
     view_state_t view_state_;
     PrimDraw prim_draw_;
