@@ -9,6 +9,7 @@ X(BGRA8_srgb,      4, 4, 0, 0,   VK_FORMAT_B8G8R8A8_SRGB,            0xffffffff,
 X(R32F,            1, 4, 0, 0,   VK_FORMAT_R32_SFLOAT,               GL_RED,             GL_R32F,                                   GL_FLOAT)
 X(R16F,            1, 2, 0, 0,   VK_FORMAT_R16_SFLOAT,               GL_RED,             GL_R16F,                                   GL_HALF_FLOAT)
 X(R8,              1, 1, 0, 0,   VK_FORMAT_R8_UNORM,                 GL_RED,             GL_R8,                                     GL_UNSIGNED_BYTE)
+X(R8UI,            1, 1, 0, 0,   VK_FORMAT_R8_UINT,                  GL_RED_INTEGER,     GL_R8UI,                                   GL_UNSIGNED_BYTE)
 X(R32UI,           1, 4, 0, 0,   VK_FORMAT_R32_UINT,                 GL_RED_INTEGER,     GL_R32UI,                                  GL_UNSIGNED_INT)
 X(RG8,             2, 2, 0, 0,   VK_FORMAT_R8G8_UNORM,               GL_RG,              GL_RG8,                                    GL_UNSIGNED_BYTE)
 X(RGB32F,          3, 12, 0, 0,  VK_FORMAT_R32G32B32_SFLOAT,         GL_RGB,             GL_RGB32F,                                 GL_FLOAT)

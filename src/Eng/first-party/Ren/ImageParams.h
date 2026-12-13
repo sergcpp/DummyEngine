@@ -28,7 +28,7 @@ inline bool IsDepthStencilFormat(const eFormat format) {
 }
 
 inline bool IsUnsignedIntegerFormat(const eFormat format) {
-    return format == eFormat::R32UI || format == eFormat::RG32UI || format == eFormat::RGBA32UI;
+    return format == eFormat::R8UI || format == eFormat::R32UI || format == eFormat::RG32UI || format == eFormat::RGBA32UI;
 }
 
 bool IsCompressedFormat(const eFormat format);
