@@ -774,6 +774,37 @@ std::vector<uint8_t> base64_decode(const std::string_view encoded_string) {
     return ret;
 }
 
+std::string uri_percent_decode(const std::string_view encoded) {
+    static const auto hex_val = [](const char c) -> int {
+        if (c >= '0' && c <= '9') {
+            return c - '0';
+        }
+        if (c >= 'a' && c <= 'f') {
+            return c - 'a' + 10;
+        }
+        if (c >= 'A' && c <= 'F') {
+            return c - 'A' + 10;
+        }
+        return -1;
+    };
+
+    std::string ret;
+    ret.reserve(encoded.size());
+    for (size_t i = 0; i < encoded.size(); ++i) {
+        if (encoded[i] == '%' && i + 2 < encoded.size()) {
+            const int hi = hex_val(encoded[i + 1]);
+            const int lo = hex_val(encoded[i + 2]);
+            if (hi >= 0 && lo >= 0) {
+                ret += char(hi * 16 + lo);
+                i += 2;
+                continue;
+            }
+        }
+        ret += encoded[i];
+    }
+    return ret;
+}
+
 enum class eGLTFComponentType { Byte = 5120, UByte = 5121, Short = 5122, UShort = 5123, UInt = 5125, Float = 5126 };
 
 bool GetTexturesAverageColor(const char *in_file, uint8_t out_color[4]);
@@ -1129,8 +1160,34 @@ bool Eng::SceneManager::HConvGLTFToMesh(assets_context_t &ctx, const char *in_fi
                     return false;
                 }
             } else {
-                ctx.log->Error("Unsupported URI");
-                return false;
+                // external buffer file, resolved relative to the .gltf location
+                std::filesystem::path buf_path(uri_percent_decode(js_uri.val));
+                if (!buf_path.is_absolute()) {
+                    buf_path = std::filesystem::path(in_file).parent_path() / buf_path;
+                }
+
+                std::ifstream buf_stream(buf_path, std::ios::binary | std::ios::ate);
+                if (!buf_stream) {
+                    ctx.log->Error("Failed to open buffer file %s", buf_path.generic_string().c_str());
+                    return false;
+                }
+                const size_t buf_size = size_t(buf_stream.tellg());
+                if (buf_size < size_t(js_byte_length.val)) {
+                    ctx.log->Error("Buffer file %s is smaller than the declared byteLength",
+                                   buf_path.generic_string().c_str());
+                    return false;
+                }
+                buf_stream.seekg(0, std::ios::beg);
+                std::vector<uint8_t> data(buf_size);
+                buf_stream.read((char *)data.data(), std::streamsize(buf_size));
+                data.resize(size_t(js_byte_length.val));
+                buffers.emplace_back(std::move(data));
+
+                const std::string dep = buf_path.generic_string();
+                if (std::find(std::begin(out_dependencies), std::end(out_dependencies), dep)
+                    == std::end(out_dependencies)) {
+                    out_dependencies.emplace_back(dep);
+                }
             }
         }
 
