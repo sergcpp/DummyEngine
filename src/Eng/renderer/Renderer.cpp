@@ -383,7 +383,8 @@ Eng::Renderer::Renderer(Ren::Context &ctx, ShaderLoader &sh, Random &rand, Sys::
              Ren::eStoreOp::Store},
 #endif
             {Ren::eFormat::RGBA8_srgb, 1 /* samples */, Ren::eImageLayout::ColorAttachmentOptimal, Ren::eLoadOp::Load,
-             Ren::eStoreOp::Store}};
+             Ren::eStoreOp::Store}
+        };
 
         // color_rts[2].flags = Ren::eImgFlags::SRGB;
 
@@ -766,8 +767,7 @@ void Eng::Renderer::ExecuteDrawList(const DrawList &list, const PersistentGpuDat
     cached_rp_index_ = 0;
     env_map_ = list.env.env_map;
     p_list_ = &list;
-    min_exposure_ = std::pow(2.0f, list.draw_cam.min_exposure);
-    max_exposure_ = std::pow(2.0f, list.draw_cam.max_exposure);
+    exposure_ = Pow(2.0f, list.draw_cam.exposure);
 
     if (rebuild_renderpasses) {
         const uint64_t rp_setup_beg_us = Sys::GetTimeUs();
@@ -1505,10 +1505,11 @@ void Eng::Renderer::ExecuteDrawList(const DrawList &list, const PersistentGpuDat
 
         // Debug views that replace the screen must show raw pass data, untouched by postprocess chains
         const bool debug_screen = list.render_settings.debug_motion || list.render_settings.debug_disocclusion ||
-            list.render_settings.debug_locking || list.render_settings.debug_luma_hist ||
-            list.render_settings.debug_ssao || list.render_settings.debug_depth || list.render_settings.debug_albedo ||
-            list.render_settings.debug_normals || list.render_settings.debug_roughness ||
-            list.render_settings.debug_metallic || list.render_settings.debug_rad_cache;
+                                  list.render_settings.debug_locking || list.render_settings.debug_luma_hist ||
+                                  list.render_settings.debug_ssao || list.render_settings.debug_depth ||
+                                  list.render_settings.debug_albedo || list.render_settings.debug_normals ||
+                                  list.render_settings.debug_roughness || list.render_settings.debug_metallic ||
+                                  list.render_settings.debug_rad_cache;
 
         //
         // Depth of field (before the temporal resolve, at render res; TSR or the postprocess blit upscales it)
@@ -2095,9 +2096,9 @@ void Eng::Renderer::InitPipelinesForProgram(const Ren::ProgramHandle prog, const
 }
 
 void Eng::Renderer::BlitPixelsTonemap(const uint8_t *px_data, const int w, const int h, const int stride,
-                                      const Ren::eFormat format, const float gamma, const float min_exposure,
-                                      const float max_exposure, const float sharpness, const Ren::ImageHandle target,
-                                      const bool compressed, const bool blit_to_backbuffer) {
+                                      const Ren::eFormat format, const float gamma, const Ren::Vec2f exposure,
+                                      const float sharpness, const Ren::ImageHandle target, const bool compressed,
+                                      const bool blit_to_backbuffer) {
     const uint32_t cur_scr_w = ctx_.w(), cur_scr_h = ctx_.h();
     Ren::ILog *log = ctx_.log();
 
@@ -2110,8 +2111,7 @@ void Eng::Renderer::BlitPixelsTonemap(const uint8_t *px_data, const int w, const
         log->Error("[Renderer] Failed to initialize primitive drawing!");
     }
 
-    min_exposure_ = std::pow(2.0f, min_exposure);
-    max_exposure_ = std::pow(2.0f, max_exposure);
+    exposure_ = Pow(2.0f, exposure);
 
     bool resolution_changed = false;
     if (cur_scr_w != view_state_.out_res[0] || cur_scr_h != view_state_.out_res[1]) {
@@ -2277,7 +2277,7 @@ void Eng::Renderer::BlitPixelsTonemap(const uint8_t *px_data, const int w, const
 }
 
 void Eng::Renderer::BlitImageTonemap(const Ren::ImageHandle result, const int w, const int h, Ren::eFormat format,
-                                     const float gamma, const float min_exposure, const float max_exposure,
+                                     const float gamma, const Ren::Vec2f exposure,
                                      const float sharpness, const Ren::ImageHandle target, const bool compressed,
                                      const bool blit_to_backbuffer) {
     const uint32_t cur_scr_w = ctx_.w(), cur_scr_h = ctx_.h();
@@ -2292,8 +2292,7 @@ void Eng::Renderer::BlitImageTonemap(const Ren::ImageHandle result, const int w,
         log->Error("[Renderer] Failed to initialize primitive drawing!");
     }
 
-    min_exposure_ = std::pow(2.0f, min_exposure);
-    max_exposure_ = std::pow(2.0f, max_exposure);
+    exposure_ = Pow(2.0f, exposure);
 
     bool resolution_changed = false;
     if (cur_scr_w != view_state_.out_res[0] || cur_scr_h != view_state_.out_res[1]) {

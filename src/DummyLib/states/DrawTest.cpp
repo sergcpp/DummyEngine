@@ -176,18 +176,24 @@ void DrawTest::OnPostloadScene(Sys::JsObjectP &js_scene) {
 
         if (const size_t min_exposure_ndx = js_cam.IndexOf("min_exposure"); min_exposure_ndx < js_cam.Size()) {
             const Sys::JsNumber &js_min_exposure = js_cam[min_exposure_ndx].second.as_num();
-            min_exposure_ = float(js_min_exposure.val);
+            exposure_[0] = float(js_min_exposure.val);
         }
 
         if (const size_t max_exposure_ndx = js_cam.IndexOf("max_exposure"); max_exposure_ndx < js_cam.Size()) {
             const Sys::JsNumber &js_max_exposure = js_cam[max_exposure_ndx].second.as_num();
-            max_exposure_ = float(js_max_exposure.val);
+            exposure_[1] = float(js_max_exposure.val);
         }
 
         if (const size_t shift_ndx = js_cam.IndexOf("shift"); shift_ndx < js_cam.Size()) {
             const Sys::JsArrayP &js_shift = js_cam[shift_ndx].second.as_arr();
             view_sensor_shift_[0] = float(js_shift[0].as_num().val);
             view_sensor_shift_[1] = float(js_shift[1].as_num().val);
+        }
+
+        if (const size_t clip_ndx = js_cam.IndexOf("clip"); clip_ndx < js_cam.Size()) {
+            const Sys::JsArrayP &js_clip = js_cam[clip_ndx].second.as_arr();
+            clip_[0] = float(js_clip[0].as_num().val);
+            clip_[1] = float(js_clip[1].as_num().val);
         }
 
         if (const size_t filter_ndx = js_cam.IndexOf("filter"); filter_ndx < js_cam.Size()) {
@@ -267,7 +273,7 @@ void DrawTest::OnPostloadScene(Sys::JsObjectP &js_scene) {
     }
 
     if (viewer_->app_params.exposure.has_value()) {
-        min_exposure_ = max_exposure_ = viewer_->app_params.exposure.value();
+        exposure_ = viewer_->app_params.exposure.value();
     }
 
     next_view_origin_ = prev_view_origin_ = initial_view_pos_;
@@ -466,8 +472,8 @@ void DrawTest::PoseCamFrame(const int index) {
     if (Length2(Cross(view_dir_, view_up_)) < 0.001) {
         view_up = Vec3f{1, 0, 0};
     }
-    scene_manager_->SetupView(view_origin_, view_origin_ + view_dir_, view_up, view_fov_, view_sensor_shift_,
-                              gamma_, min_exposure_, max_exposure_);
+    scene_manager_->SetupView(view_origin_, view_origin_ + view_dir_, view_up, view_fov_, view_sensor_shift_, gamma_,
+                              exposure_, clip_);
     cam_frame_ = index;
     invalidate_view_ = true;
 }
@@ -570,7 +576,7 @@ void DrawTest::UpdateAnim(const uint64_t dt_us) {
 
     // Update camera
     scene_manager_->SetupView(view_origin_, view_origin_ + view_dir, view_up, view_fov_, view_sensor_shift_, gamma_,
-                              min_exposure_, max_exposure_);
+                              exposure_, clip_);
 
     BaseState::UpdateAnim(dt_us);
 }
@@ -788,8 +794,17 @@ void DrawTest::SaveScene(Sys::JsObjectP &js_scene) {
             js_camera.Insert("lens_ratio", Sys::JsNumber{cam.lens_ratio});
         }
 
-        { // write max exposure
-            js_camera.Insert("max_exposure", Sys::JsNumber{max_exposure_});
+        { // write exposure range
+            js_camera.Insert("min_exposure", Sys::JsNumber{exposure_[0]});
+            js_camera.Insert("max_exposure", Sys::JsNumber{exposure_[1]});
+        }
+
+        { // write clip range
+            Sys::JsArrayP js_clip(alloc);
+            js_clip.Push(Sys::JsNumber{clip_[0]});
+            js_clip.Push(Sys::JsNumber{clip_[1]});
+
+            js_camera.Insert("clip", std::move(js_clip));
         }
 
         js_scene.Insert("camera", std::move(js_camera));

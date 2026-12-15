@@ -89,8 +89,8 @@ Eng::FgImgRWHandle Eng::Renderer::AddAutoexposurePasses(const FgImgROHandle hdr_
                 {Ren::eBindTarget::ImageRW, HistogramExposure::OUT_TEX_SLOT, exposure}};
 
             HistogramExposure::Params uniform_params = {};
-            uniform_params.min_exposure = min_exposure_;
-            uniform_params.max_exposure = max_exposure_;
+            uniform_params.min_exposure = exposure_[0];
+            uniform_params.max_exposure = exposure_[1];
             uniform_params.exposure_factor = (settings.tonemap_mode != Eng::eTonemapMode::Standard) ? 1.25f : 0.5f;
             uniform_params.adaptation_speed_max = adaptation_speed[0];
             uniform_params.adaptation_speed_min = adaptation_speed[1];

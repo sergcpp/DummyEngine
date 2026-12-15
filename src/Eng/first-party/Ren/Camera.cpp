@@ -177,15 +177,15 @@ void Ren::Camera::SetPxOffset(const Vec2f px_offset) const {
     }
 }
 
-void Ren::Camera::Perspective(const eZRange mode, const float angle, const float aspect, const float nearr,
-                              const float farr, const Vec2f sensor_shift) {
+void Ren::Camera::Perspective(const eZRange mode, const float angle, const float aspect, const Vec2f clip,
+                              const Vec2f sensor_shift) {
     is_orthographic_ = false;
     angle_ = angle;
     aspect_ = aspect;
-    near_ = nearr;
-    far_ = farr;
+    near_ = clip[0];
+    far_ = clip[1];
     sensor_shift_ = sensor_shift;
-    proj_matrix_ = PerspectiveProjection(angle, aspect, nearr, farr, mode != eZRange::NegOneToOne);
+    proj_matrix_ = PerspectiveProjection(angle, aspect, clip[0], clip[1], mode != eZRange::NegOneToOne);
     proj_matrix_[2][0] += 2 * sensor_shift_[0] / aspect_;
     proj_matrix_[2][1] += 2 * sensor_shift_[1];
     if (mode == eZRange::OneToZero) {
@@ -198,11 +198,11 @@ void Ren::Camera::Perspective(const eZRange mode, const float angle, const float
 }
 
 void Ren::Camera::Orthographic(const eZRange mode, const float left, const float right, const float top,
-                               const float down, const float nearr, const float farr) {
+                               const float down, const Vec2f clip) {
     is_orthographic_ = true;
-    near_ = nearr;
-    far_ = farr;
-    proj_matrix_ = OrthographicProjection(left, right, top, down, nearr, farr, mode != eZRange::NegOneToOne);
+    near_ = clip[0];
+    far_ = clip[1];
+    proj_matrix_ = OrthographicProjection(left, right, top, down, clip[0], clip[1], mode != eZRange::NegOneToOne);
     if (mode == eZRange::OneToZero) {
         const Mat4f reverse_z = Mat4f{Vec4f{1, 0, 0, 0},  //
                                       Vec4f{0, 1, 0, 0},  //

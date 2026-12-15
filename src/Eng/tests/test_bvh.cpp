@@ -310,7 +310,7 @@ bool run_bvh_glue_tests(Sys::ThreadPool &threads) {
         const Ren::Vec3d origin_before = sd.origin;
         const Ren::Vec3d far_origin = origin_before + Ren::Vec3d{1234.0, 567.0, -890.0};
         scene_manager.SetupView(far_origin, far_origin + Ren::Vec3d{0.0, -1.0, 0.0}, Ren::Vec3f{0.0f, 1.0f, 0.0f},
-                                45.0f, Ren::Vec2f{0.0f}, 1.0f, 0.0f, 0.0f);
+                                45.0f, Ren::Vec2f{0.0f}, 1.0f, Ren::Vec2f{0.0f, 0.0f}, Ren::Vec2f{0.05f, 10000.0f});
 
         begin_frame();
         scene_manager.Serve(); // Flushes instance-buffer updates queued by world scrolling

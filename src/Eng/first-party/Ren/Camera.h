@@ -53,7 +53,7 @@ class Camera {
     mutable Vec2f px_offset_;
 
   public:
-    float min_exposure = -1000, max_exposure = 1000;
+    Vec2f exposure = Vec2f{-1000.0f, 1000.0f};
     float focus_distance = 4;
     float sensor_height = 0.036f; // meters
     float fstop = 0;              // lens f-stop, 0 - no DoF
@@ -88,6 +88,7 @@ class Camera {
     [[nodiscard]] float aspect() const { return aspect_; }
     [[nodiscard]] float near() const { return near_; }
     [[nodiscard]] float far() const { return far_; }
+    [[nodiscard]] Vec2f clip() const { return Vec2f{near_, far_}; }
 
     [[nodiscard]] float focal_length() const {
         return 0.5f * sensor_height / std::tan(angle_ * Ren::Pi<float>() / 360.0f);
@@ -105,8 +106,8 @@ class Camera {
 
     [[nodiscard]] bool is_orthographic() const { return is_orthographic_; }
 
-    void Perspective(eZRange mode, float angle, float aspect, float near, float far, Vec2f sensor_shift = Vec2f{});
-    void Orthographic(eZRange mode, float left, float right, float top, float down, float near, float far);
+    void Perspective(eZRange mode, float angle, float aspect, Vec2f clip, Vec2f sensor_shift = Vec2f{});
+    void Orthographic(eZRange mode, float left, float right, float top, float down, Vec2f clip);
 
     void SetupView(const Vec3f &center, const Vec3f &target, const Vec3f &up);
     void SetPxOffset(Vec2f px_offset) const;

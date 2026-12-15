@@ -208,7 +208,7 @@ void PlayTest::OnPostloadScene(Sys::JsObjectP &js_scene) {
         }
         if (const size_t max_exposure_ndx = js_cam.IndexOf("max_exposure"); max_exposure_ndx < js_cam.Size()) {
             const Sys::JsNumber &js_max_exposure = js_cam[max_exposure_ndx].second.as_num();
-            cam_ctrl_->max_exposure = float(js_max_exposure.val);
+            cam_ctrl_->exposure[1] = float(js_max_exposure.val);
         }
     }
 }
@@ -219,8 +219,8 @@ void PlayTest::UpdateAnim(const uint64_t dt_us) {
     BaseState::UpdateAnim(dt_us);
 
     scene_manager_->SetupView(cam_ctrl_->view_origin, cam_ctrl_->view_origin + Ren::Vec3d(cam_ctrl_->view_dir),
-                              Ren::Vec3f{0, 1, 0}, cam_ctrl_->view_fov, Ren::Vec2f{0.0f}, 1, cam_ctrl_->min_exposure,
-                              cam_ctrl_->max_exposure);
+                              Ren::Vec3f{0, 1, 0}, cam_ctrl_->view_fov, Ren::Vec2f{0.0f}, 1, cam_ctrl_->exposure,
+                              Ren::Vec2f{0.05f, 10000.0f});
 
     // const Eng::SceneData &scene = scene_manager_->scene_data();
 
@@ -347,8 +347,8 @@ bool PlayTest::HandleInput(const Eng::input_event_t &evt, const std::vector<bool
         }
     } break;
     case Eng::eInputEvent::P1Move: {
-        //const Gui::Vec2f p = Gui::MapPointToScreen(Gui::Vec2i{int(evt.point[0]), int(evt.point[1])},
-        //                                           Gui::Vec2i{ren_ctx_->w(), ren_ctx_->h()});
+        // const Gui::Vec2f p = Gui::MapPointToScreen(Gui::Vec2i{int(evt.point[0]), int(evt.point[1])},
+        //                                            Gui::Vec2i{ren_ctx_->w(), ren_ctx_->h()});
         if (dial_edit_mode_ == 0) {
             // seq_edit_ui_->Hover(p);
         } else if (dial_edit_mode_ == 1) {

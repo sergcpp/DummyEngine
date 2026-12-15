@@ -188,7 +188,7 @@ void PhyTest::OnPostloadScene(Sys::JsObjectP &js_scene) {
         }
         if (const size_t max_exposure_ndx = js_cam.IndexOf("max_exposure"); max_exposure_ndx < js_cam.Size()) {
             const Sys::JsNumber &js_max_exposure = js_cam[max_exposure_ndx].second.as_num();
-            max_exposure_ = float(js_max_exposure.val);
+            exposure_[1] = float(js_max_exposure.val);
         }
     }
 
@@ -374,7 +374,7 @@ void PhyTest::UpdateAnim(const uint64_t dt_us) {
 
     // Update camera
     scene_manager_->SetupView(view_origin_, view_origin_ + Ren::Vec3d(view_dir_), Ren::Vec3f{0, 1, 0}, view_fov_,
-                              Ren::Vec2f{0.0f}, 1, min_exposure_, max_exposure_);
+                              Ren::Vec2f{0.0f}, 1, exposure_, Ren::Vec2f{0.05f, 10000.0f});
 
     // log_->Info("%f %f %f | %f %f %f",
     //        view_origin_[0], view_origin_[1], view_origin_[2],
@@ -414,7 +414,7 @@ void PhyTest::SaveScene(Sys::JsObjectP &js_scene) {
         js_camera.Insert("fov", Sys::JsNumber{view_fov_});
 
         // write max exposure
-        js_camera.Insert("max_exposure", Sys::JsNumber{max_exposure_});
+        js_camera.Insert("max_exposure", Sys::JsNumber{exposure_[1]});
 
         js_scene.Insert("camera", std::move(js_camera));
     }

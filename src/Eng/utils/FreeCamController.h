@@ -24,7 +24,8 @@ class FreeCamController {
     float fwd_speed = 0.0f, side_speed = 0.0f;
     Ren::Vec3d view_origin;
     Ren::Vec3f view_dir = Ren::Vec3f{0.0f, 0.0f, -1.0f};
-    float view_fov = 20.0f, min_exposure = -1000.0f, max_exposure = 1000.0f;
+    float view_fov = 20.0f;
+    Ren::Vec2f exposure = Ren::Vec2f{-1000.0f, 1000.0f};
     bool invalidate_view = false;
 };
 } // namespace Eng

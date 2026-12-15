@@ -305,6 +305,22 @@ template <typename T, int N> force_inline Vec<T, N> Sqrt(const Vec<T, N> &x) {
 
 template <typename T> force_inline T Sqrt(const T &x) { return std::sqrt(x); }
 
+template <typename T, int N> force_inline Vec<T, N> Pow(const Vec<T, N> &x, const Vec<T, N> &y) {
+    Vec<T, N> ret;
+    for (int i = 0; i < N; ++i) {
+        ret[i] = std::pow(x[i], y[i]);
+    }
+    return ret;
+}
+
+template <typename T, int N> force_inline Vec<T, N> Pow(const T x, const Vec<T, N> &y) {
+    Vec<T, N> ret;
+    for (int i = 0; i < N; ++i) {
+        ret[i] = std::pow(x, y[i]);
+    }
+    return ret;
+}
+
 template <typename T, int N> force_inline const T *ValuePtr(const Vec<T, N> &v) { return &v[0]; }
 template <typename T, int N> force_inline const T *ValuePtr(const Vec<T, N> *v) { return &(*v)[0]; }
 

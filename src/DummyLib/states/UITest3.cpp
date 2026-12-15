@@ -174,7 +174,7 @@ void UITest3::OnPostloadScene(Sys::JsObjectP &js_scene) {
         }
         if (const size_t max_exposure_ndx = js_cam.IndexOf("max_exposure"); max_exposure_ndx < js_cam.Size()) {
             const Sys::JsNumber &js_max_exposure = js_cam[max_exposure_ndx].second.as_num();
-            max_exposure_ = float(js_max_exposure.val);
+            exposure_[1] = float(js_max_exposure.val);
         }
     }
 
@@ -289,7 +289,7 @@ void UITest3::Draw() {
     const Ren::Vec3d view_origin = view_origin_ + Ren::Vec3d{0, view_offset_, 0};
 
     scene_manager_->SetupView(view_origin, view_origin + Ren::Vec3d(view_dir_), up_vector, view_fov_, Ren::Vec2f{0.0f},
-                              1, min_exposure_, max_exposure_);
+                              1, exposure_, Ren::Vec2f{0.05f, 10000.0f});
 
     BaseState::Draw();
 }

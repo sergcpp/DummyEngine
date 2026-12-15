@@ -157,7 +157,7 @@ BaseState::BaseState(Viewer *viewer) : viewer_(viewer) {
     random_ = viewer->random();
 
     // Prepare cam for probes updating
-    temp_probe_cam_.Perspective(Ren::eZRange::OneToZero, 90.0f, 1.0f, 0.1f, 10000.0f);
+    temp_probe_cam_.Perspective(Ren::eZRange::OneToZero, 90.0f, 1.0f, Ren::Vec2f{0.1f, 10000.0f});
     temp_probe_cam_.set_render_mask(uint32_t(Eng::Drawable::eVisibility::Probes));
 
     //
@@ -2438,7 +2438,7 @@ void BaseState::Draw_PT(const Ren::ImageHandle target) {
         const Ren::ImageMain &img_main = ren_ctx_->storages().images[pt_result_].first;
         img_main.resource_state = to_ren_state(pt_image.state);
         renderer_->BlitImageTonemap(pt_result_, res_x, res_y, Ren::eFormat::RGBA32F, scene_manager_->main_cam().gamma,
-                                    scene_manager_->main_cam().min_exposure, scene_manager_->main_cam().max_exposure,
+                                    scene_manager_->main_cam().exposure,
                                     ray_reg_ctx_[0][0].iteration > 1 ? 0.15f : -1.0f, target, false, true);
         ray_renderer_->set_native_raw_pixels_state(to_ray_state(img_main.resource_state));
     } else
@@ -2447,7 +2447,7 @@ void BaseState::Draw_PT(const Ren::ImageHandle target) {
         const Ray::color_data_rgba_t pixels = ray_renderer_->get_raw_pixels_ref();
         renderer_->BlitPixelsTonemap(reinterpret_cast<const uint8_t *>(pixels.ptr), res_x, res_y, pixels.pitch,
                                      Ren::eFormat::RGBA32F, scene_manager_->main_cam().gamma,
-                                     scene_manager_->main_cam().min_exposure, scene_manager_->main_cam().max_exposure,
+                                     scene_manager_->main_cam().exposure,
                                      ray_reg_ctx_[0][0].iteration > 1 ? 0.15f : -1.0f, target, false, true);
     }
 }
@@ -2568,9 +2568,7 @@ bool BaseState::DumpDatasetLevels(const int iteration) {
     return true;
 }
 
-bool BaseState::RealtimeDumpRequested() const {
-    return DumpRequested() && viewer_->app_params.dump_rt;
-}
+bool BaseState::RealtimeDumpRequested() const { return DumpRequested() && viewer_->app_params.dump_rt; }
 
 /// Frames the realtime take renders, which is also the number of `levels` of the dataset group.
 /// Image tests keep the full static TSR accumulation; a dataset take can stop earlier.

@@ -172,11 +172,12 @@ void run_image_test(TestContext &ren_ctx, Sys::ThreadPool &threads, std::string_
         }
 
         Ren::Vec3d view_pos, view_dir;
-        float view_fov = 45.0f, gamma = 1.0f, min_exposure = 0.0f, max_exposure = 0.0f;
+        float view_fov = 45.0f, gamma = 1.0f;
+        Ren::Vec2f exposure = Ren::Vec2f{0.0f, 0.0f};
 
         struct cam_frame_t {
             Ren::Vec3d pos, dir;
-            std::optional<float> exposure;
+            std::optional<Ren::Vec2f> exposure;
             std::optional<float> focus_distance;
         };
         std::vector<cam_frame_t> cam_frames;
@@ -230,11 +231,11 @@ void run_image_test(TestContext &ren_ctx, Sys::ThreadPool &threads, std::string_
             }
             if (const size_t min_exposure_ndx = js_cam.IndexOf("min_exposure"); min_exposure_ndx < js_cam.Size()) {
                 const Sys::JsNumber &js_min_exposure = js_cam[min_exposure_ndx].second.as_num();
-                min_exposure = float(js_min_exposure.val);
+                exposure[0] = float(js_min_exposure.val);
             }
             if (const size_t max_exposure_ndx = js_cam.IndexOf("max_exposure"); max_exposure_ndx < js_cam.Size()) {
                 const Sys::JsNumber &js_max_exposure = js_cam[max_exposure_ndx].second.as_num();
-                max_exposure = float(js_max_exposure.val);
+                exposure[1] = float(js_max_exposure.val);
             }
             if (const size_t view_transform_ndx = js_cam.IndexOf("view_transform");
                 view_transform_ndx < js_cam.Size()) {
@@ -311,7 +312,7 @@ void run_image_test(TestContext &ren_ctx, Sys::ThreadPool &threads, std::string_
             require(js_scene_out.Equals(js_scene, 0.001));
         }
         scene_manager.SetupView(view_pos, view_pos + view_dir, Ren::Vec3f{0.0f, 1.0f, 0.0f}, view_fov, Ren::Vec2f{0.0f},
-                                gamma, min_exposure, max_exposure);
+                                gamma, exposure, Ren::Vec2f{0.05f, 10000.0f});
 
         //
         // Create required staging buffers
@@ -605,8 +606,8 @@ void run_image_test(TestContext &ren_ctx, Sys::ThreadPool &threads, std::string_
 
             // Guards for temporal flattening of high-frequency detail, which lowers error against any reference
             // and therefore improves PSNR and the firefly count. Selected on reference extrema of either polarity.
-            double flattening = 0.0;  // mean shift of extrema toward their surroundings, + = detail relaxed away
-            double detail_ratio = 0.0;  // local contrast energy of the render vs the reference over the same pixels
+            double flattening = 0.0;   // mean shift of extrema toward their surroundings, + = detail relaxed away
+            double detail_ratio = 0.0; // local contrast energy of the render vs the reference over the same pixels
             if (max_flattening >= 0.0 || min_detail_ratio >= 0.0) {
                 std::vector<float> ref_luma(size_t(ref_w) * ref_h), img_luma(size_t(ref_w) * ref_h);
                 for (int j = 0; j < ref_h; ++j) {
@@ -742,7 +743,8 @@ void run_image_test(TestContext &ren_ctx, Sys::ThreadPool &threads, std::string_
         }
 
         if (img_test != eImgTest::MedDiffGI_RadCacheDbg) {
-            // RadCacheDbg keeps frame_index continuous: post-warmup reset would wrap the (fi - stamp) & 0xffff eviction and wipe the warm cache
+            // RadCacheDbg keeps frame_index continuous: post-warmup reset would wrap the (fi - stamp) & 0xffff eviction
+            // and wipe the warm cache
             renderer->reset_accumulation();
         }
 
@@ -767,8 +769,8 @@ void run_image_test(TestContext &ren_ctx, Sys::ThreadPool &threads, std::string_
                 const auto &frame = cam_frames[i];
 
                 scene_manager.SetupView(frame.pos, frame.pos + frame.dir, Ren::Vec3f{0.0f, 1.0f, 0.0f}, view_fov,
-                                        Ren::Vec2f{0.0f}, gamma, frame.exposure.value_or(min_exposure),
-                                        frame.exposure.value_or(max_exposure));
+                                        Ren::Vec2f{0.0f}, gamma, frame.exposure.value_or(exposure),
+                                        Ren::Vec2f{0.05f, 10000.0f});
                 if (frame.focus_distance.has_value()) {
                     scene_manager.main_cam().focus_distance = *frame.focus_distance;
                 }
@@ -778,7 +780,8 @@ void run_image_test(TestContext &ren_ctx, Sys::ThreadPool &threads, std::string_
                                           draw_list);
 
                 begin_frame();
-                scene_manager.Serve(); // Flushes instance-buffer updates queued by world scrolling (production frame loop does this)
+                scene_manager.Serve(); // Flushes instance-buffer updates queued by world scrolling (production frame
+                                       // loop does this)
                 renderer->ExecuteDrawList(draw_list, scene_manager.persistent_data(), render_result);
                 end_frame();
 
@@ -811,13 +814,15 @@ void test_empty_scene(Sys::ThreadPool &threads) {
 
 void test_scroll_scene(Sys::ThreadPool &threads) {
     LogErr log;
-    // 1024x1024 == HASH_GRID_CACHE_ENTRIES_COUNT: the debug view is only the hash-table dump; the compiler-dependent surface-lookup band region is empty
+    // 1024x1024 == HASH_GRID_CACHE_ENTRIES_COUNT: the debug view is only the hash-table dump; the compiler-dependent
+    // surface-lookup band region is empty
     TestContext ren_ctx(1024, 1024, g_device_name, g_validation_level, g_nohwrt, g_nosubgroup, &log);
 
     // Jump/settle frames at 4.25 km; the 34 km stop crosses the 2^15 m fold and the return trip folds back to zero
-    // Per-frame caps ~2x the worst measured mismatch noise (HWRT 78-350 px, SWRT/cross-pipeline 177-473 px; bug reproductions are 126k+)
+    // Per-frame caps ~2x the worst measured mismatch noise (HWRT 78-350 px, SWRT/cross-pipeline 177-473 px; bug
+    // reproductions are 126k+)
     run_image_test(ren_ctx, threads, "scroll_scene_dyn",
-                   std::vector<int>{450, 450, 600, 660, 660, 660, 660, 660, 715, 780, 830, 830, 860, 860, 1000,
-                                    1000, 1000, 1000, 1000, 1000, 1000},
+                   std::vector<int>{450, 450, 600, 660,  660,  660,  660,  660,  715,  780, 830,
+                                    830, 860, 860, 1000, 1000, 1000, 1000, 1000, 1000, 1000},
                    MedDiffGI_RadCacheDbg);
 }

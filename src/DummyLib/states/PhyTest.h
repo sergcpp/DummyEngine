@@ -38,7 +38,7 @@ class PhyTest final : public BaseState {
     float fwd_press_speed_ = 0, side_press_speed_ = 0, fwd_touch_speed_ = 0, side_touch_speed_ = 0;
 
     float max_fwd_speed_ = 0.5f, view_fov_ = 60;
-    float min_exposure_ = -1000, max_exposure_ = 1000;
+    Ren::Vec2f exposure_ = Ren::Vec2f{-1000, 1000};
 
     uint64_t click_time_ = 0;
 

@@ -58,7 +58,8 @@ void UITest2::OnPostloadScene(Sys::JsObjectP &js_scene) {
     BaseState::OnPostloadScene(js_scene);
 
     Ren::Vec3d view_origin, view_dir = Ren::Vec3d{0, 0, 1};
-    float view_fov = 45, min_exposure = -1000, max_exposure = 1000;
+    float view_fov = 45;
+    Ren::Vec2f exposure = Ren::Vec2f{-1000, 1000};
 
     if (const size_t camera_ndx = js_scene.IndexOf("camera"); camera_ndx < js_scene.Size()) {
         const Sys::JsObjectP &js_cam = js_scene[camera_ndx].second.as_obj();
@@ -80,16 +81,16 @@ void UITest2::OnPostloadScene(Sys::JsObjectP &js_scene) {
         }
         if (const size_t min_exposure_ndx = js_cam.IndexOf("min_exposure"); min_exposure_ndx < js_cam.Size()) {
             const Sys::JsNumber &js_min_exposure = js_cam[min_exposure_ndx].second.as_num();
-            min_exposure = float(js_min_exposure.val);
+            exposure[0] = float(js_min_exposure.val);
         }
         if (const size_t max_exposure_ndx = js_cam.IndexOf("max_exposure"); max_exposure_ndx < js_cam.Size()) {
             const Sys::JsNumber &js_max_exposure = js_cam.at("max_exposure").as_num();
-            max_exposure = float(js_max_exposure.val);
+            exposure[1] = float(js_max_exposure.val);
         }
     }
 
     scene_manager_->SetupView(view_origin, (view_origin + view_dir), Ren::Vec3f{0, 1, 0}, view_fov, Ren::Vec2f{0.0f}, 1,
-                              min_exposure, max_exposure);
+                              exposure, Ren::Vec2f{0.05f, 10000.0f});
 }
 
 void UITest2::Exit() { BaseState::Exit(); }

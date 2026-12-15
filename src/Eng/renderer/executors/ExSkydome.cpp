@@ -95,7 +95,7 @@ void Eng::ExSkydomeCube::Execute(const FgContext &fg) {
     const int mip_count = target_cold.params.mip_count;
 
     Ren::Camera temp_cam;
-    temp_cam.Perspective(Ren::eZRange::OneToZero, 90.0f, 1.0f, 1.0f, 1000.0f);
+    temp_cam.Perspective(Ren::eZRange::OneToZero, 90.0f, 1.0f, Ren::Vec2f{1.0f, 1000.0f});
 
     const int faceq_start = last_updated_faceq_ + 1;
     const int faceq_end = (generation_ == 0xffffffff) ? 24 : faceq_start + 1;

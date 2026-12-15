@@ -35,8 +35,10 @@ class DrawTest final : public BaseState {
 
     float fwd_press_speed_ = 0, side_press_speed_ = 0, fwd_touch_speed_ = 0, side_touch_speed_ = 0;
 
+    Ren::Vec2f clip_ = Ren::Vec2f{0.05f, 10000.0f};
     float max_fwd_speed_ = 0.5f, view_fov_ = 60;
-    float gamma_ = 1, min_exposure_ = -14, max_exposure_ = 8;
+    float gamma_ = 1;
+    Ren::Vec2f exposure_ = Ren::Vec2f{-14, 8};
 
     uint64_t click_time_ = 0;
 

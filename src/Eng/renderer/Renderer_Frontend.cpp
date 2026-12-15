@@ -182,7 +182,7 @@ __itt_string_handle *itt_proc_occluders_str = __itt_string_handle_create("Proces
     }
 
 #define _CROSS(x, y)                                                                                                   \
-    {(x)[1] * (y)[2] - (x)[2] * (y)[1], (x)[2] * (y)[0] - (x)[0] * (y)[2], (x)[0] * (y)[1] - (x)[1] * (y)[0]}
+    { (x)[1] * (y)[2] - (x)[2] * (y)[1], (x)[2] * (y)[0] - (x)[0] * (y)[2], (x)[0] * (y)[1] - (x)[1] * (y)[0] }
 
 void Eng::Renderer::GatherDrawables(const SceneData &scene, const Ren::Camera &cam, const Ren::Camera &ext_cam,
                                     DrawList &list) {
@@ -314,7 +314,7 @@ void Eng::Renderer::GatherDrawables(const SceneData &scene, const Ren::Camera &c
                     list.draw_cam.near());
     swCullCtxClear(&cull_ctx_);
 
-    const Mat4f view_from_identity = view_from_world * Mat4f{1.0f},
+    const Mat4f view_from_identity = view_from_world *Mat4f{1.0f},
                 clip_from_identity = clip_from_view * view_from_identity;
 
     uint32_t stack[MAX_STACK_SIZE];
@@ -616,8 +616,8 @@ void Eng::Renderer::GatherDrawables(const SceneData &scene, const Ren::Camera &c
                         auto dir = Vec4f{-light.dir[0], -light.dir[1], -light.dir[2], 0.0f};
                         dir = tr.world_from_object * dir;
 
-                        const auto u = tr.world_from_object * Vec4f{0.5f * light.width, 0.0f, 0.0f, 0.0f};
-                        const auto v = tr.world_from_object * Vec4f{0.0f, 0.0f, 0.5f * light.height, 0.0f};
+                        const auto u = tr.world_from_object *Vec4f{0.5f * light.width, 0.0f, 0.0f, 0.0f};
+                        const auto v = tr.world_from_object *Vec4f{0.0f, 0.0f, 0.5f * light.height, 0.0f};
 
                         litem_to_lsource_.emplace_back(obj.components[CompLightSource]);
                         proc_objects_[i.index].li_index = int32_t(list.lights.size());
@@ -809,8 +809,8 @@ void Eng::Renderer::GatherDrawables(const SceneData &scene, const Ren::Camera &c
                     auto dir = Vec4f{-light.dir[0], -light.dir[1], -light.dir[2], 0.0f};
                     dir = tr.world_from_object * dir;
 
-                    const auto u = tr.world_from_object * Vec4f{0.5f * light.width, 0.0f, 0.0f, 0.0f};
-                    const auto v = tr.world_from_object * Vec4f{0.0f, 0.0f, 0.5f * light.height, 0.0f};
+                    const auto u = tr.world_from_object *Vec4f{0.5f * light.width, 0.0f, 0.0f, 0.0f};
+                    const auto v = tr.world_from_object *Vec4f{0.0f, 0.0f, 0.5f * light.height, 0.0f};
 
                     litem_to_lsource_.emplace_back(obj.components[CompLightSource]);
                     light_item_t &ls = list.lights.emplace_back();
@@ -908,7 +908,7 @@ void Eng::Renderer::GatherDrawables(const SceneData &scene, const Ren::Camera &c
             } else {
                 Camera temp_cam = list.draw_cam;
                 temp_cam.Perspective(Ren::eZRange::OneToZero, list.draw_cam.angle(), list.draw_cam.aspect(),
-                                     near_planes[casc], far_planes[casc]);
+                                     Ren::Vec2f{near_planes[casc], far_planes[casc]});
                 temp_cam.UpdatePlanes();
 
                 const Mat4f &tmp_cam_view_from_world = temp_cam.view_matrix(),
@@ -957,7 +957,7 @@ void Eng::Renderer::GatherDrawables(const SceneData &scene, const Ren::Camera &c
             Camera shadow_cam;
             shadow_cam.SetupView(cam_center, cam_target, cam_up);
             shadow_cam.Orthographic(Ren::eZRange::OneToZero, -bounding_radius, bounding_radius, bounding_radius,
-                                    -bounding_radius, 0.0f, cam_extents);
+                                    -bounding_radius, Ren::Vec2f{0.0f, cam_extents});
             shadow_cam.UpdatePlanes();
 
             const Mat4f sh_clip_from_world = shadow_cam.proj_matrix() * shadow_cam.view_matrix();
@@ -1390,7 +1390,7 @@ void Eng::Renderer::GatherDrawables(const SceneData &scene, const Ren::Camera &c
         Ren::Camera shadow_cam;
         shadow_cam.SetupView(cam_center, cam_target, cam_up);
         shadow_cam.Orthographic(Ren::eZRange::OneToZero, -BoundingRadius, BoundingRadius, BoundingRadius,
-                                -BoundingRadius, 0.0f, 50000.0f);
+                                -BoundingRadius, Ren::Vec2f{0.0f, 50000.0f});
         shadow_cam.UpdatePlanes();
 
         list.cloud_sh_clip_from_world = shadow_cam.proj_matrix() * shadow_cam.view_matrix();
@@ -1523,7 +1523,8 @@ void Eng::Renderer::GatherDrawables(const SceneData &scene, const Ren::Camera &c
 
                 Camera shadow_cam;
                 shadow_cam.SetupView(light_center, light_center + _light_dir, _light_up);
-                shadow_cam.Perspective(Ren::eZRange::OneToZero, light_angle, 1.0f, ls->cull_offset, ls->cull_radius);
+                shadow_cam.Perspective(Ren::eZRange::OneToZero, light_angle, 1.0f,
+                                       Ren::Vec2f{ls->cull_offset, ls->cull_radius});
                 shadow_cam.UpdatePlanes();
 
                 if (k < 4 && (ls->type == eLightType::Rect || ls->type == eLightType::Disk)) {
@@ -1567,8 +1568,7 @@ void Eng::Renderer::GatherDrawables(const SceneData &scene, const Ren::Camera &c
                     uint32_t skip_check = stack[stack_size] & SkipCheckBit;
                     const Phy::dyn_bvh_node_t *n = &bvh_nodes[cur];
 
-                    const eVisResult res =
-                        shadow_cam.CheckFrustumVisibility(bvh_v3(n->bbox_min), bvh_v3(n->bbox_max));
+                    const eVisResult res = shadow_cam.CheckFrustumVisibility(bvh_v3(n->bbox_min), bvh_v3(n->bbox_max));
                     if (res == eVisResult::Invisible) {
                         continue;
                     } else if (res == eVisResult::FullyVisible) {
@@ -1683,8 +1683,9 @@ void Eng::Renderer::GatherDrawables(const SceneData &scene, const Ren::Camera &c
                     }
                 }
 
-                shadow_cam.Perspective(Ren::eZRange::OneToZero, light_angle, 1.0f, std::max(ls->cull_offset, near_clip),
-                                       std::min(ls->cull_radius, far_clip));
+                shadow_cam.Perspective(
+                    Ren::eZRange::OneToZero, light_angle, 1.0f,
+                    Ren::Vec2f{std::max(ls->cull_offset, near_clip), std::min(ls->cull_radius, far_clip)});
 
                 sh_list.cam_near = region->cam_near = shadow_cam.near();
                 sh_list.cam_far = region->cam_far = shadow_cam.far();
@@ -2171,8 +2172,7 @@ void Eng::Renderer::GatherObjectsForZSlice_Job(const Ren::Frustum &frustum, cons
                     if (mask & visit_mask) {
                         VisObjStorage &s = out_visible_objects2[obj.comp_mask & comp_mask];
                         const uint32_t index2 = s.count.fetch_add(1);
-                        s.objects[index2] = {obj_index,
-                                             Distance2(cam_pos, 0.5f * (tr.bbox_max_ws + tr.bbox_min_ws))};
+                        s.objects[index2] = {obj_index, Distance2(cam_pos, 0.5f * (tr.bbox_max_ws + tr.bbox_min_ws))};
                     }
                 }
             }

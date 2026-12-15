@@ -38,11 +38,11 @@ namespace Eng {
 class ShaderLoader;
 } // namespace Eng
 
-//#include <Sys/Json.h>
+// #include <Sys/Json.h>
 
 namespace Eng::SceneManagerInternal {
 struct AssetCache;
-} // namespace SceneManagerInternal
+} // namespace Eng::SceneManagerInternal
 
 namespace Eng {
 struct path_config_t {
@@ -151,7 +151,7 @@ class SceneManager {
     void LoadProbeCache();
 
     void SetupView(const Ren::Vec3d &origin, const Ren::Vec3d &target, const Ren::Vec3f &up, float fov,
-                   Ren::Vec2f sensor_shift, float gamma, float min_exposure, float max_exposure);
+                   Ren::Vec2f sensor_shift, float gamma, Ren::Vec2f exposure, Ren::Vec2f clip);
 
     using PostLoadFunc = void(const Sys::JsObjectP &js_comp_obj, void *comp, Ren::Vec3f obj_bbox[2]);
     using PostSaveFunc = void(const void *comp, Sys::JsObjectP &js_comp_obj);
@@ -306,8 +306,8 @@ class SceneManager {
                                       std::vector<gpu_light_cwbvh_node_t> &out_nodes,
                                       std::vector<uint32_t> &out_leaf_lights, int at_index = -1, uint32_t depth = 0);
     static uint32_t FlattenCompactBVH_r(Ren::Span<const gpu_bvh_node_t> nodes, uint32_t node_index,
-                                        std::vector<gpu_cwbvh_node_t> &out_nodes,
-                                        std::vector<uint32_t> &out_leaf_prims, int at_index = -1, uint32_t depth = 0);
+                                        std::vector<gpu_cwbvh_node_t> &out_nodes, std::vector<uint32_t> &out_leaf_prims,
+                                        int at_index = -1, uint32_t depth = 0);
 
     // bool cur_lm_indir_ = false;
     // uint32_t cur_lm_obj_ = 0;

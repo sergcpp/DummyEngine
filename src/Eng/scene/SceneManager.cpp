@@ -32,9 +32,6 @@ extern __itt_domain *__g_itt_domain;
 #include "../utils/ShaderLoader.h"
 
 namespace Eng::SceneManagerConstants {
-const float NEAR_CLIP = 0.05f;
-const float FAR_CLIP = 10000.0f;
-
 const uint64_t SCROLLING_DISTANCE = 64;
 
 extern const int DECALS_ATLAS_RESX = 4096 / 4, DECALS_ATLAS_RESY = 2048 / 4;
@@ -922,8 +919,8 @@ void Eng::SceneManager::LoadEnvMap() {
             }
         }
     } else if (!scene_data_.env.env_map_name.empty()) {
-        scene_data_.env.env_map = LoadEnvMapDDS(std::string(paths_.textures_path) + scene_data_.env.env_map_name.c_str(),
-                                                "EnvCubemap");
+        scene_data_.env.env_map =
+            LoadEnvMapDDS(std::string(paths_.textures_path) + scene_data_.env.env_map_name.c_str(), "EnvCubemap");
     } else {
         static const uint8_t white_cube[6][4] = {{255, 255, 255, 128}, {255, 255, 255, 128}, {255, 255, 255, 128},
                                                  {255, 255, 255, 128}, {255, 255, 255, 128}, {255, 255, 255, 128}};
@@ -946,8 +943,8 @@ void Eng::SceneManager::LoadEnvMap() {
 
     // Camera-view background map: falls back to the env map (and its rotation) when not specified
     if (!scene_data_.env.back_map_name.empty() && scene_data_.env.back_map_name != "physical_sky") {
-        scene_data_.env.back_map = LoadEnvMapDDS(std::string(paths_.textures_path) + scene_data_.env.back_map_name.c_str(),
-                                                 "BackEnvCubemap");
+        scene_data_.env.back_map =
+            LoadEnvMapDDS(std::string(paths_.textures_path) + scene_data_.env.back_map_name.c_str(), "BackEnvCubemap");
         if (Length2(scene_data_.env.back_col) < FLT_EPSILON) {
             scene_data_.env.back_col = scene_data_.env.env_col;
         }
@@ -956,8 +953,8 @@ void Eng::SceneManager::LoadEnvMap() {
             ren_ctx_.log()->Warning("back_map is physical_sky while env_map is not: using env_map for the camera view");
         }
         scene_data_.env.back_map = scene_data_.env.env_map;
-        scene_data_.env.back_col = Length2(scene_data_.env.back_col) > FLT_EPSILON ? scene_data_.env.back_col
-                                                                                   : scene_data_.env.env_col;
+        scene_data_.env.back_col =
+            Length2(scene_data_.env.back_col) > FLT_EPSILON ? scene_data_.env.back_col : scene_data_.env.env_col;
         scene_data_.env.back_map_rot = scene_data_.env.env_map_rot;
     }
 }
@@ -1418,7 +1415,7 @@ void Eng::SceneManager::LoadProbeCache() {
 
 void Eng::SceneManager::SetupView(const Ren::Vec3d &origin, const Ren::Vec3d &target, const Ren::Vec3f &up,
                                   const float fov, const Ren::Vec2f sensor_shift, const float gamma,
-                                  const float min_exposure, const float max_exposure) {
+                                  const Ren::Vec2f exposure, const Ren::Vec2f clip) {
     using namespace SceneManagerConstants;
 
     const int cur_scr_w = ren_ctx_.w(), cur_scr_h = ren_ctx_.h();
@@ -1442,8 +1439,7 @@ void Eng::SceneManager::SetupView(const Ren::Vec3d &origin, const Ren::Vec3d &ta
     const Ren::Vec3f rel_target = Ren::Vec3f(target - scene_data_.origin);
 
     cam_.SetupView(rel_origin, rel_target, up);
-    cam_.Perspective(Ren::eZRange::OneToZero, fov, float(cur_scr_w) / float(cur_scr_h), NEAR_CLIP, FAR_CLIP,
-                     sensor_shift);
+    cam_.Perspective(Ren::eZRange::OneToZero, fov, float(cur_scr_w) / float(cur_scr_h), clip, sensor_shift);
     cam_.UpdatePlanes();
 
     cam_.set_render_mask(Ren::Bitmask<Drawable::eVisibility>{Drawable::eVisibility::Camera});
@@ -1452,13 +1448,12 @@ void Eng::SceneManager::SetupView(const Ren::Vec3d &origin, const Ren::Vec3d &ta
     static const float ExtendedFrustumFrontOffset = 200.0f;
 
     ext_cam_.SetupView(rel_origin - ExtendedFrustumOffset * cam_.fwd(), rel_origin, cam_.up());
-    ext_cam_.Perspective(Ren::eZRange::OneToZero, cam_.angle(), cam_.aspect(), 1.0f,
-                         ExtendedFrustumOffset + ExtendedFrustumFrontOffset);
+    ext_cam_.Perspective(Ren::eZRange::OneToZero, cam_.angle(), cam_.aspect(),
+                         Ren::Vec2f{1.0f, ExtendedFrustumOffset + ExtendedFrustumFrontOffset});
     ext_cam_.UpdatePlanes();
 
     cam_.gamma = gamma;
-    cam_.min_exposure = min_exposure;
-    cam_.max_exposure = max_exposure;
+    cam_.exposure = exposure;
 
     const double cur_time_s = Sys::GetTimeS();
     const Ren::Vec3f velocity = Ren::Vec3f(origin - last_cam_pos_) / float(cur_time_s - last_cam_time_s_);

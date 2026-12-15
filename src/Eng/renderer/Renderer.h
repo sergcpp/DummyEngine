@@ -47,10 +47,16 @@ class Renderer {
 
     int accumulated_frames() const { return accumulated_frames_; }
     // Full restart (capture flow): also zeroes frame_index so accumulation retraces the sample nets from 0.
-    void reset_accumulation() { ++accum_epoch_; frame_index_ = view_state_.frame_index = accumulated_frames_ = 0; }
+    void reset_accumulation() {
+        ++accum_epoch_;
+        frame_index_ = view_state_.frame_index = accumulated_frames_ = 0;
+    }
     // Live camera/sun interaction: restart per-frame accumulation WITHOUT zeroing frame_index_ -
     // it is the rotation axis of every sampling stream (probe volumes, RT/GI/GTAO offsets).
-    void invalidate_accumulation() { ++accum_epoch_; accumulated_frames_ = 0; }
+    void invalidate_accumulation() {
+        ++accum_epoch_;
+        accumulated_frames_ = 0;
+    }
 
     void invalidate_framegraph() { cached_settings_ = {}; }
 
@@ -60,9 +66,9 @@ class Renderer {
 
     float readback_exposure() const {
         if (ex_read_exposure_.exposure() > 0.0f) {
-            return std::min(std::max(ex_read_exposure_.exposure(), min_exposure_), max_exposure_);
+            return std::min(std::max(ex_read_exposure_.exposure(), exposure_[0]), exposure_[1]);
         }
-        return std::min(std::max(1.0f, min_exposure_), max_exposure_);
+        return std::min(std::max(1.0f, exposure_[0]), exposure_[1]);
     }
     void set_pre_exposure(const float exposure) { custom_pre_exposure_ = exposure; }
     void reset_pre_exposure() { custom_pre_exposure_ = {}; }
@@ -81,11 +87,10 @@ class Renderer {
     void SetTonemapLUT(int res, Ren::eFormat format, Ren::Span<const uint8_t> data);
 
     void BlitPixelsTonemap(const uint8_t *data, int w, int h, int stride, Ren::eFormat format, float gamma,
-                           float min_exposure, float max_exposure, float sharpness, Ren::ImageHandle target, bool compressed,
+                           Ren::Vec2f exposure, float sharpness, Ren::ImageHandle target, bool compressed,
                            bool blit_to_backbuffer = false);
-    void BlitImageTonemap(Ren::ImageHandle result, int w, int h, Ren::eFormat format, float gamma, float min_exposure,
-                          float max_exposure, float sharpness, Ren::ImageHandle target, bool compressed,
-                          bool blit_to_backbuffer = false);
+    void BlitImageTonemap(Ren::ImageHandle result, int w, int h, Ren::eFormat format, float gamma, Ren::Vec2f exposure,
+                          float sharpness, Ren::ImageHandle target, bool compressed, bool blit_to_backbuffer = false);
     render_settings_t settings = {};
 
   private:
@@ -182,7 +187,7 @@ class Renderer {
     Ren::ImageROHandle env_map_;
     const DrawList *p_list_;
     Ren::SmallVector<std::variant<FgBufRWHandle, FgImgRWHandle>, 8> backbuffer_sources_;
-    float min_exposure_ = 1.0f, max_exposure_ = 1.0f;
+    Ren::Vec2f exposure_ = Ren::Vec2f{1.0f, 1.0f};
     std::optional<float> custom_pre_exposure_;
 
     ExReadExposure ex_read_exposure_;
@@ -349,8 +354,7 @@ class Renderer {
     FgImgRWHandle AddTSRPass(FrameTextures &frame_textures, eTAAMode taa_mode);
     FgImgRWHandle AddSharpenPass(FgImgROHandle input, FgImgROHandle exposure, bool compressed);
     FgImgRWHandle AddMotionBlurPasses(FgImgROHandle input, FrameTextures &frame_textures);
-    FgImgRWHandle AddDOFPasses(FgImgROHandle input, const CommonBuffers &common_buffers,
-                               FrameTextures &frame_textures);
+    FgImgRWHandle AddDOFPasses(FgImgROHandle input, const CommonBuffers &common_buffers, FrameTextures &frame_textures);
     FgImgRWHandle AddDownsampleDepthPass(const CommonBuffers &common_buffers, FgImgROHandle depth);
 
     // GI Cache

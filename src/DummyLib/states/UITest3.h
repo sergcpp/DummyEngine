@@ -40,7 +40,7 @@ class UITest3 final : public BaseState {
     Ren::Vec3d view_origin_;
     Ren::Vec3f view_dir_;
     float view_fov_ = 0, view_offset_ = 0;
-    float min_exposure_ = -1000, max_exposure_ = 1000;
+    Ren::Vec2f exposure_ = Ren::Vec2f{-1000, 1000};
 
     std::unique_ptr<Gui::Renderer> page_renderer_;
     // FrameBuf page_buf_;

@@ -252,7 +252,7 @@ void UITest4::OnPostloadScene(Sys::JsObjectP &js_scene) {
         }
         if (const size_t max_exposure_ndx = js_cam.IndexOf("max_exposure"); max_exposure_ndx < js_cam.Size()) {
             const Sys::JsNumber &js_max_exposure = js_cam[max_exposure_ndx].second.as_num();
-            cam_ctrl_->max_exposure = float(js_max_exposure.val);
+            cam_ctrl_->exposure[1] = float(js_max_exposure.val);
         }
     }
 }
@@ -271,8 +271,8 @@ void UITest4::UpdateAnim(const uint64_t dt_us) {
 
     if (use_free_cam_) {
         scene_manager_->SetupView(cam_ctrl_->view_origin, cam_ctrl_->view_origin + Ren::Vec3d(cam_ctrl_->view_dir),
-                                  Ren::Vec3f{0, 1, 0}, cam_ctrl_->view_fov, Ren::Vec2f{0.0f}, 1,
-                                  cam_ctrl_->min_exposure, cam_ctrl_->max_exposure);
+                                  Ren::Vec3f{0, 1, 0}, cam_ctrl_->view_fov, Ren::Vec2f{0.0f}, 1, cam_ctrl_->exposure,
+                                  Ren::Vec2f{0.05f, 10000.0f});
     }
 }
 
