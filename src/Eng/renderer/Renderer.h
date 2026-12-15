@@ -305,6 +305,7 @@ class Renderer {
 
         // External
         FgImgRWHandle envmap;
+        FgImgROHandle backmap;
         FgImgRWHandle shadow_depth, shadow_color;
 
         FgImgROHandle noise;

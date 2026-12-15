@@ -210,6 +210,10 @@ void Eng::Renderer::AddSkydomePass(const CommonBuffers &common_buffers, FrameTex
         return;
     }
 
+    // Camera-view background: a separate back map replaces the env map in the on-screen skydome draw
+    const bool back_map_file = (!p_list_->env.back_map_name.empty() &&
+                                p_list_->env.back_map_name != "physical_sky");
+
     FgImgROHandle clouds_shadow_b0, clouds_shadow_b1234;
 
     if (p_list_->env.env_map_name == "physical_sky") {
@@ -373,11 +377,14 @@ void Eng::Renderer::AddSkydomePass(const CommonBuffers &common_buffers, FrameTex
         auto *data = fg_builder_.AllocTempData<ExSkydomeScreen::Args>();
         data->shared_data = skymap.AddUniformBufferInput(common_buffers.shared_data,
                                                          Ren::Bitmask{Stg::VertexShader} | Stg::FragmentShader);
-        if (p_list_->env.env_map_name != "physical_sky") {
-            data->env = skymap.AddTextureInput(frame_textures.envmap, Stg::FragmentShader);
+        if (back_map_file || p_list_->env.env_map_name != "physical_sky") {
+            // Cubemap background: the back map (env map fallback) seen by the camera
+            data->env = skymap.AddTextureInput(frame_textures.backmap, Stg::FragmentShader);
+            data->back_col_rot = Ren::Vec4f{p_list_->env.back_col, p_list_->env.back_map_rot};
             frame_textures.color = data->color = skymap.AddColorOutput(MAIN_COLOR_TEX, frame_textures.color_desc);
             frame_textures.depth = data->depth_rw = skymap.AddDepthOutput(MAIN_DEPTH_TEX, frame_textures.depth_desc);
         } else {
+            data->back_col_rot = Ren::Vec4f{p_list_->env.env_col, 0.0f};
             data->sky_quality = settings.sky_quality;
             if (settings.sky_quality == eSkyQuality::Validation) {
                 data->pmj_samples = skymap.AddStorageReadonlyInput(common_buffers.pmj_samples, Stg::FragmentShader);
@@ -417,7 +424,8 @@ void Eng::Renderer::AddSkydomePass(const CommonBuffers &common_buffers, FrameTex
         skymap.make_executor<ExSkydomeScreen>(prim_draw_, &view_state_, data);
     }
 
-    if (p_list_->env.env_map_name != "physical_sky") {
+    if (back_map_file || p_list_->env.env_map_name != "physical_sky") {
+        // The screen pass drew a cubemap background: no physical-sky upsample/blit needed
         return;
     }
 

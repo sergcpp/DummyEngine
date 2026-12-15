@@ -223,6 +223,7 @@ void Eng::ExSkydomeScreen::Execute(const FgContext &fg) {
     uniform_params.texel_size = 1.0f / Ren::Vec2f(view_state_->ren_res);
     uniform_params.scale = 0.95f * view_state_->clip_info[2];
     uniform_params.frame_index = uint32_t(view_state_->frame_index % 256);
+    uniform_params.back_col_rot = args_->back_col_rot;
 
     const Ren::RenderTarget color_targets[] = {{color, Ren::eLoadOp::Load, Ren::eStoreOp::Store}};
 

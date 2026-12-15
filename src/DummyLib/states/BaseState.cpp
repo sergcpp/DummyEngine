@@ -530,6 +530,8 @@ void BaseState::Enter() {
             const Eng::SceneData &scene_data = scene_manager_->scene_data();
             log_->Info("Current env map: %s",
                        scene_data.env.env_map_name.empty() ? "<none>" : scene_data.env.env_map_name.c_str());
+            log_->Info("Current back map: %s",
+                       scene_data.env.back_map_name.empty() ? "<env map>" : scene_data.env.back_map_name.c_str());
             log_->Info("Usage: env [phys|none|<env map name>]");
 
             std::error_code ec;
@@ -1695,9 +1697,12 @@ void BaseState::InitEnvironment_PT() {
     Eng::SceneData &scene_data = scene_manager_->scene_data();
 
     Ray::environment_desc_t env_desc;
-    env_desc.env_col[0] = env_desc.back_col[0] = scene_data.env.env_col[0];
-    env_desc.env_col[1] = env_desc.back_col[1] = scene_data.env.env_col[1];
-    env_desc.env_col[2] = env_desc.back_col[2] = scene_data.env.env_col[2];
+    env_desc.env_col[0] = scene_data.env.env_col[0];
+    env_desc.env_col[1] = scene_data.env.env_col[1];
+    env_desc.env_col[2] = scene_data.env.env_col[2];
+    env_desc.back_col[0] = scene_data.env.back_col[0];
+    env_desc.back_col[1] = scene_data.env.back_col[1];
+    env_desc.back_col[2] = scene_data.env.back_col[2];
 
     memcpy(&env_desc.atmosphere, &scene_data.env.atmosphere, sizeof(Ray::atmosphere_params_t));
     static_assert(sizeof(Ray::atmosphere_params_t) == sizeof(Eng::atmosphere_params_t));
@@ -1712,35 +1717,50 @@ void BaseState::InitEnvironment_PT() {
         env_desc.envmap_resolution *= 2;
     }
 
-    if (!scene_data.env.env_map_name.empty()) {
-        if (scene_data.env.env_map_name == "physical_sky") {
-            env_desc.back_map = env_desc.env_map = Ray::PhysicalSkyTexture;
-        } else {
-            std::string env_map_path = "assets_pc/textures/";
-            env_map_path += Eng::SceneManager::EnvMapFileName(scene_data.env.env_map_name, "hdr");
-
-            int width = 0, height = 0;
-            std::vector<uint8_t> image_rgbe;
-            try {
-                image_rgbe = Eng::LoadHDR(env_map_path, width, height);
-            } catch (const std::exception &ex) {
-                log_->Error("Failed to load env map for path tracer: %s", ex.what());
-            }
-
-            if (!image_rgbe.empty()) {
-                Ray::tex_desc_t tex_desc;
-                tex_desc.w = width;
-                tex_desc.h = height;
-                tex_desc.data = image_rgbe;
-                tex_desc.format = Ray::eTextureFormat::RGBA8888;
-                tex_desc.is_srgb = false;
-                tex_desc.force_no_compression = true;
-                env_desc.env_map = env_desc.back_map = ray_scene_->AddTexture(tex_desc);
-            }
+    const auto load_env_texture = [&](std::string_view map_name) -> Ray::TextureHandle {
+        if (map_name == "physical_sky") {
+            return Ray::PhysicalSkyTexture;
         }
+
+        std::string map_path = "assets_pc/textures/";
+        map_path += Eng::SceneManager::EnvMapFileName(map_name, "hdr");
+
+        int width = 0, height = 0;
+        std::vector<uint8_t> image_rgbe;
+        try {
+            image_rgbe = Eng::LoadHDR(map_path, width, height);
+        } catch (const std::exception &ex) {
+            log_->Error("Failed to load env map for path tracer: %s", ex.what());
+        }
+
+        if (image_rgbe.empty()) {
+            return Ray::InvalidTextureHandle;
+        }
+
+        Ray::tex_desc_t tex_desc;
+        tex_desc.w = width;
+        tex_desc.h = height;
+        tex_desc.data = image_rgbe;
+        tex_desc.format = Ray::eTextureFormat::RGBA8888;
+        tex_desc.is_srgb = false;
+        tex_desc.force_no_compression = true;
+        return ray_scene_->AddTexture(tex_desc);
+    };
+
+    if (!scene_data.env.env_map_name.empty()) {
+        env_desc.env_map = load_env_texture(scene_data.env.env_map_name.c_str());
     }
 
-    env_desc.env_map_rotation = env_desc.back_map_rotation = scene_data.env.env_map_rot;
+    // Camera-view background map: falls back to the env map when not specified
+    if (!scene_data.env.back_map_name.empty() && scene_data.env.back_map_name != "physical_sky") {
+        env_desc.back_map = load_env_texture(scene_data.env.back_map_name.c_str());
+    }
+    if (env_desc.back_map == Ray::InvalidTextureHandle) {
+        env_desc.back_map = env_desc.env_map;
+    }
+
+    env_desc.env_map_rotation = scene_data.env.env_map_rot;
+    env_desc.back_map_rotation = scene_data.env.back_map_rot;
 
     ray_scene_->SetEnvironment(env_desc);
 }

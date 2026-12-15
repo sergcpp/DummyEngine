@@ -20,7 +20,7 @@
 #include <Gui/Utils.h>
 
 namespace Eng::SceneManagerInternal {
-const uint32_t AssetsBuildVersion = 129;
+const uint32_t AssetsBuildVersion = 130;
 
 void LoadTGA(Sys::AssetFile &in_file, int w, int h, uint8_t *out_data) {
     auto in_file_size = size_t(in_file.size());
@@ -1704,6 +1704,10 @@ bool Eng::SceneManager::HPreprocessJson(assets_context_t &ctx, const char *in_fi
             if (const size_t env_map_ndx = js_environment.IndexOf("env_map"); env_map_ndx < js_environment.Size()) {
                 Sys::JsString &js_env_map = js_environment[env_map_ndx].second.as_str();
                 ReplaceTextureExtension(ctx.platform, js_env_map.val);
+            }
+            if (const size_t back_map_ndx = js_environment.IndexOf("back_map"); back_map_ndx < js_environment.Size()) {
+                Sys::JsString &js_back_map = js_environment[back_map_ndx].second.as_str();
+                ReplaceTextureExtension(ctx.platform, js_back_map.val);
             }
         }
 

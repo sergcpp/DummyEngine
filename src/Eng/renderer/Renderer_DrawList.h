@@ -50,11 +50,15 @@ struct EnvironmentWeak {
     Ren::Vec2f prev_wind_scroll_lf, prev_wind_scroll_hf;
     Ren::Vec2f curr_wind_scroll_lf, curr_wind_scroll_hf;
     Ren::ImageHandle env_map;
+    Ren::Vec3f back_col;
+    float back_map_rot = 0.0f;
+    Ren::ImageHandle back_map;
     Ren::ImageROHandle lm_direct, lm_indir, lm_indir_sh[4];
     float sun_shadow_bias[2] = {4.0f, 8.0f};
     uint32_t generation = 0xffffffff;
 
     Ren::String env_map_name;
+    Ren::String back_map_name;
     atmosphere_params_t atmosphere;
     volume_params_t fog;
 
@@ -72,6 +76,9 @@ struct EnvironmentWeak {
         curr_wind_scroll_lf = env.curr_wind_scroll_lf;
         curr_wind_scroll_hf = env.curr_wind_scroll_hf;
         env_map = env.env_map;
+        back_col = env.back_col;
+        back_map_rot = env.back_map_rot;
+        back_map = env.back_map;
         lm_direct = env.lm_direct;
         lm_indir = env.lm_indir;
         for (int i = 0; i < 4; i++) {
@@ -80,6 +87,7 @@ struct EnvironmentWeak {
         sun_shadow_bias[0] = env.sun_shadow_bias[0];
         sun_shadow_bias[1] = env.sun_shadow_bias[1];
         env_map_name = env.env_map_name;
+        back_map_name = env.back_map_name;
         atmosphere = env.atmosphere;
         fog = env.fog;
         fog.bbox_min -= world_origin;

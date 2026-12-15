@@ -534,6 +534,21 @@ void Eng::SceneManager::LoadScene(const Sys::JsObjectP &js_scene, const Ren::Bit
             const Sys::JsNumber &js_env_map_rot = js_env[env_map_rot_ndx].second.as_num();
             scene_data_.env.env_map_rot = float(js_env_map_rot.val) * Ren::Pi<float>() / 180.0f;
         }
+        if (const size_t back_col_ndx = js_env.IndexOf("back_col"); back_col_ndx < js_env.Size()) {
+            const Sys::JsArrayP &js_col = js_env[back_col_ndx].second.as_arr();
+
+            const double r = js_col.at(0).as_num().val, g = js_col.at(1).as_num().val, b = js_col.at(2).as_num().val;
+
+            scene_data_.env.back_col = Ren::Vec3f{float(r), float(g), float(b)};
+        }
+        if (const size_t back_map_ndx = js_env.IndexOf("back_map"); back_map_ndx < js_env.Size()) {
+            const Sys::JsStringP &js_back_map = js_env[back_map_ndx].second.as_str();
+            scene_data_.env.back_map_name = Ren::String{js_back_map.val.c_str()};
+        }
+        if (const size_t back_map_rot_ndx = js_env.IndexOf("back_map_rot"); back_map_rot_ndx < js_env.Size()) {
+            const Sys::JsNumber &js_back_map_rot = js_env[back_map_rot_ndx].second.as_num();
+            scene_data_.env.back_map_rot = float(js_back_map_rot.val) * Ren::Pi<float>() / 180.0f;
+        }
 
         if (const size_t sun_shadow_bias_ndx = js_env.IndexOf("sun_shadow_bias"); sun_shadow_bias_ndx < js_env.Size()) {
             const Sys::JsArrayP &js_sun_shadow_bias = js_env[sun_shadow_bias_ndx].second.as_arr();
@@ -662,6 +677,21 @@ void Eng::SceneManager::SaveScene(Sys::JsObjectP &js_scene) {
         if (scene_data_.env.env_map_rot != 0.0f) {
             js_env.Insert("env_map_rot", Sys::JsNumber(scene_data_.env.env_map_rot * 180.0f / Ren::Pi<float>()));
         }
+        // Back map: write only explicit overrides (inherited values round-trip through the env fields)
+        if (!scene_data_.env.back_map_name.empty()) {
+            js_env.Insert("back_map", Sys::JsStringP{scene_data_.env.back_map_name, alloc});
+            if (scene_data_.env.back_map_rot != 0.0f) {
+                js_env.Insert("back_map_rot", Sys::JsNumber(scene_data_.env.back_map_rot * 180.0f / Ren::Pi<float>()));
+            }
+        }
+        if (Length2(scene_data_.env.back_col) > FLT_EPSILON && scene_data_.env.back_col != scene_data_.env.env_col) {
+            Sys::JsArrayP js_back_col(alloc);
+            js_back_col.Push(Sys::JsNumber(scene_data_.env.back_col[0]));
+            js_back_col.Push(Sys::JsNumber(scene_data_.env.back_col[1]));
+            js_back_col.Push(Sys::JsNumber(scene_data_.env.back_col[2]));
+
+            js_env.Insert("back_col", std::move(js_back_col));
+        }
 
         { // write non-default atmosphere overrides
             Sys::JsObjectP js_atmo(alloc);
@@ -783,6 +813,9 @@ void Eng::SceneManager::ClearScene() {
     }
 
     ren_ctx_.ReleaseImage(scene_data_.env.env_map);
+    if (scene_data_.env.back_map != scene_data_.env.env_map) {
+        ren_ctx_.ReleaseImage(scene_data_.env.back_map);
+    }
 
     for (const auto &mesh : scene_data_.name_to_mesh) {
         ren_ctx_.ReleaseMesh(mesh.val);
@@ -822,6 +855,43 @@ void Eng::SceneManager::ClearScene() {
     last_changed_objects_.clear();
 }
 
+Ren::ImageHandle Eng::SceneManager::LoadEnvMapDDS(const std::string &file_name, const char *image_name) {
+    Sys::AssetFile in_file(file_name);
+    [[maybe_unused]] const size_t in_file_size = in_file.size();
+
+    Ren::DDSHeader header = {};
+    in_file.Read((char *)&header, sizeof(Ren::DDSHeader));
+
+    Ren::DDS_HEADER_DXT10 dx10_header = {};
+    in_file.Read((char *)&dx10_header, sizeof(Ren::DDS_HEADER_DXT10));
+
+    const int w = int(header.dwWidth), h = int(header.dwHeight);
+    assert(w == h);
+
+    const int size_per_face = int(header.dwPitchOrLinearSize) / 6;
+
+    std::vector<uint8_t> tex_data[6];
+    Ren::Span<const uint8_t> data[6];
+
+    for (int i = 0; i < 6; i++) {
+        tex_data[i].resize(size_per_face);
+        in_file.Read((char *)tex_data[i].data(), size_per_face);
+        data[i] = tex_data[i];
+    }
+
+    Ren::ImgParams p;
+    p.w = w;
+    p.h = h;
+    p.mip_count = int(header.dwMipMapCount);
+    p.format = Ren::eFormat::RGB9_E5;
+    p.usage = Ren::Bitmask(Ren::eImgUsage::Transfer) | Ren::eImgUsage::Sampled;
+    p.sampling.filter = Ren::eFilter::Bilinear;
+    p.sampling.wrap = Ren::eWrap::ClampToEdge;
+    p.flags = Ren::eImgFlags::CubeMap;
+
+    return ren_ctx_.CreateImage(Ren::String{image_name}, data, p, scene_data_.persistent_data->mem_allocs.get());
+}
+
 void Eng::SceneManager::LoadEnvMap() {
     if (scene_data_.env.env_map_name == "physical_sky") {
         std::vector<uint8_t> black_cube(8 * 1023 * 1023, 0); // 1023 because of mips
@@ -852,41 +922,8 @@ void Eng::SceneManager::LoadEnvMap() {
             }
         }
     } else if (!scene_data_.env.env_map_name.empty()) {
-        Sys::AssetFile in_file(std::string(paths_.textures_path) + scene_data_.env.env_map_name.c_str());
-        [[maybe_unused]] const size_t in_file_size = in_file.size();
-
-        Ren::DDSHeader header = {};
-        in_file.Read((char *)&header, sizeof(Ren::DDSHeader));
-
-        Ren::DDS_HEADER_DXT10 dx10_header = {};
-        in_file.Read((char *)&dx10_header, sizeof(Ren::DDS_HEADER_DXT10));
-
-        const int w = int(header.dwWidth), h = int(header.dwHeight);
-        assert(w == h);
-
-        const int size_per_face = int(header.dwPitchOrLinearSize) / 6;
-
-        std::vector<uint8_t> tex_data[6];
-        Ren::Span<const uint8_t> data[6];
-
-        for (int i = 0; i < 6; i++) {
-            tex_data[i].resize(size_per_face);
-            in_file.Read((char *)tex_data[i].data(), size_per_face);
-            data[i] = tex_data[i];
-        }
-
-        Ren::ImgParams p;
-        p.w = w;
-        p.h = h;
-        p.mip_count = int(header.dwMipMapCount);
-        p.format = Ren::eFormat::RGB9_E5;
-        p.usage = Ren::Bitmask(Ren::eImgUsage::Transfer) | Ren::eImgUsage::Sampled;
-        p.sampling.filter = Ren::eFilter::Bilinear;
-        p.sampling.wrap = Ren::eWrap::ClampToEdge;
-        p.flags = Ren::eImgFlags::CubeMap;
-
-        scene_data_.env.env_map =
-            ren_ctx_.CreateImage(Ren::String{"EnvCubemap"}, data, p, scene_data_.persistent_data->mem_allocs.get());
+        scene_data_.env.env_map = LoadEnvMapDDS(std::string(paths_.textures_path) + scene_data_.env.env_map_name.c_str(),
+                                                "EnvCubemap");
     } else {
         static const uint8_t white_cube[6][4] = {{255, 255, 255, 128}, {255, 255, 255, 128}, {255, 255, 255, 128},
                                                  {255, 255, 255, 128}, {255, 255, 255, 128}, {255, 255, 255, 128}};
@@ -906,11 +943,32 @@ void Eng::SceneManager::LoadEnvMap() {
         scene_data_.env.env_map = ren_ctx_.CreateImage(Ren::String{"dummy_white_cube"}, _white_cube, p,
                                                        scene_data_.persistent_data->mem_allocs.get());
     }
+
+    // Camera-view background map: falls back to the env map (and its rotation) when not specified
+    if (!scene_data_.env.back_map_name.empty() && scene_data_.env.back_map_name != "physical_sky") {
+        scene_data_.env.back_map = LoadEnvMapDDS(std::string(paths_.textures_path) + scene_data_.env.back_map_name.c_str(),
+                                                 "BackEnvCubemap");
+        if (Length2(scene_data_.env.back_col) < FLT_EPSILON) {
+            scene_data_.env.back_col = scene_data_.env.env_col;
+        }
+    } else {
+        if (scene_data_.env.back_map_name == "physical_sky" && scene_data_.env.env_map_name != "physical_sky") {
+            ren_ctx_.log()->Warning("back_map is physical_sky while env_map is not: using env_map for the camera view");
+        }
+        scene_data_.env.back_map = scene_data_.env.env_map;
+        scene_data_.env.back_col = Length2(scene_data_.env.back_col) > FLT_EPSILON ? scene_data_.env.back_col
+                                                                                   : scene_data_.env.env_col;
+        scene_data_.env.back_map_rot = scene_data_.env.env_map_rot;
+    }
 }
 
 void Eng::SceneManager::ReleaseEnvMap(const bool immediately) {
     ren_ctx_.ReleaseImage(scene_data_.env.env_map, immediately);
+    if (scene_data_.env.back_map != scene_data_.env.env_map) {
+        ren_ctx_.ReleaseImage(scene_data_.env.back_map, immediately);
+    }
     scene_data_.env.env_map = {};
+    scene_data_.env.back_map = {};
 }
 
 std::string Eng::SceneManager::EnvMapFileName(const std::string_view name, const std::string_view ext) {

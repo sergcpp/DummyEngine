@@ -54,6 +54,9 @@ class ExSkydomeScreen final : public FgExecutor {
     struct Args {
         eSkyQuality sky_quality = eSkyQuality::Medium;
 
+        // xyz: background color multiplier, w: background map rotation (cubemap background draw)
+        Ren::Vec4f back_col_rot;
+
         FgBufROHandle shared_data;
         FgBufROHandle pmj_samples;
         FgImgROHandle env;

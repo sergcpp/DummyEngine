@@ -20,8 +20,8 @@ layout(location = LOC_OUT_COLOR) out vec4 g_out_color;
 void main() {
     const vec3 view_dir_ws = normalize(g_vtx_pos);
 
-    const vec3 rotated_dir = rotate_xz(view_dir_ws, g_shrd_data.env_col.w);
-    vec3 out_color = g_shrd_data.env_col.xyz * texture(g_env_tex, rotated_dir).xyz;
+    const vec3 rotated_dir = rotate_xz(view_dir_ws, g_params.back_col_rot.w);
+    vec3 out_color = g_params.back_col_rot.xyz * texture(g_env_tex, rotated_dir).xyz;
 
     // sun disk is missing from cubemap, add it here
     if (g_shrd_data.sun_dir.w > 0.0 && view_dir_ws.y > -0.01) {

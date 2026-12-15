@@ -810,6 +810,7 @@ void Eng::Renderer::ExecuteDrawList(const DrawList &list, const PersistentGpuDat
             frame_textures.gi_cache_offset = fg_builder_.ImportResource(persistent_data.probe_offset);
 
             frame_textures.envmap = fg_builder_.ImportResource(list.env.env_map);
+            frame_textures.backmap = fg_builder_.ImportResource(list.env.back_map);
 
             frame_textures.shadow_depth = fg_builder_.ImportResource(shadow_depth_);
             frame_textures.shadow_color = fg_builder_.ImportResource(shadow_color_);

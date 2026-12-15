@@ -109,11 +109,16 @@ struct Environment {
     Ren::Vec3f env_col;
     float env_map_rot = 0.0f;
     Ren::ImageHandle env_map;
+    // Camera-view background: back_map falls back to env_map when not specified
+    Ren::Vec3f back_col;
+    float back_map_rot = 0.0f;
+    Ren::ImageHandle back_map;
     Ren::ImageHandle lm_direct, lm_indir, lm_indir_sh[4];
     float sun_shadow_bias[2] = {4.0f, 8.0f};
     uint32_t generation = 0;
 
     Ren::String env_map_name;
+    Ren::String back_map_name;
     atmosphere_params_t atmosphere;
     volume_params_t fog;
 };

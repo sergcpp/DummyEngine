@@ -186,6 +186,8 @@ class SceneManager {
                               Sys::ThreadPool *p_threads, Ren::ILog *log);
 
   private:
+    Ren::ImageHandle LoadEnvMapDDS(const std::string &file_name, const char *image_name);
+
     void PostloadDrawable(const Sys::JsObjectP &js_comp_obj, void *comp, Ren::Vec3f obj_bbox[2]);
     void PostloadOccluder(const Sys::JsObjectP &js_comp_obj, void *comp, Ren::Vec3f obj_bbox[2]);
     void PostloadLightmap(const Sys::JsObjectP &js_comp_obj, void *comp, Ren::Vec3f obj_bbox[2]);

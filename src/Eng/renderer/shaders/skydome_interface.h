@@ -12,6 +12,7 @@ struct Params {
     vec2 texel_size;
     float scale;
     uint frame_index;
+    vec4 back_col_rot; // xyz: background color, w: background map rotation
 };
 
 struct Params2 {
