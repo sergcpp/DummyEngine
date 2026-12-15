@@ -1505,8 +1505,19 @@ bool Eng::SceneManager::HPreprocessMaterial(assets_context_t &ctx, const char *i
                         line.pop_back();
                     }
 
-                    const size_t n = line.find(' ', 6);
-                    const std::string tex_name = "assets/textures/" + line.substr(6, n - 6);
+                    std::string tex_val = line.substr(6);
+                    if (!tex_val.empty() && tex_val[0] == '"') { // quoted names may contain spaces
+                        const size_t n = tex_val.find('"', 1);
+                        if (n != std::string::npos) {
+                            tex_val = tex_val.substr(1, n - 1);
+                        }
+                    } else {
+                        const size_t n = tex_val.find(' ');
+                        if (n != std::string::npos) {
+                            tex_val = tex_val.substr(0, n);
+                        }
+                    }
+                    const std::string tex_name = "assets/textures/" + tex_val;
 
                     auto it = std::find(std::begin(out_dependencies), std::end(out_dependencies), tex_name);
                     if (it == std::end(out_dependencies)) {

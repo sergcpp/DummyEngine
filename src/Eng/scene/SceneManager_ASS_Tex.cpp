@@ -697,8 +697,10 @@ tex_config_t ParseTextureConfig(const char *in_file) {
                         line.pop_back();
                     }
 
-                    const size_t n2 = line.find(' ', 6);
-                    ret.image_name = line.substr(6, n2 - 6);
+                    ret.image_name = line.substr(6); // image names may contain spaces
+                    while (!ret.image_name.empty() && (ret.image_name.back() == ' ' || ret.image_name.back() == '\t')) {
+                        ret.image_name.pop_back();
+                    }
 
                     const size_t n3 = ret.image_name.find('@');
                     if (n3 != std::string::npos) {

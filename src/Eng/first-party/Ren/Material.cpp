@@ -158,8 +158,20 @@ bool Ren::Material_Init(MaterialMain &mat_main, MaterialCold &mat_cold, Ren::Str
                     break;
                 }
                 p = q + 1;
-                q = strpbrk(p, delims);
-                const std::string texture_name = std::string(p, q);
+                std::string texture_name;
+                if (*p == '"') { // quoted names may contain spaces
+                    const char *q_quote = strchr(p + 1, '"');
+                    if (q_quote) {
+                        texture_name.assign(p + 1, q_quote);
+                        q = strpbrk(q_quote, delims);
+                    } else {
+                        q = strpbrk(p, delims);
+                        texture_name.assign(p, q);
+                    }
+                } else {
+                    q = strpbrk(p, delims);
+                    texture_name.assign(p, q);
+                }
                 if (texture_name != "none") {
                     uint8_t texture_color[] = {0, 255, 255, 255};
                     Bitmask<eImgFlags> texture_flags;
