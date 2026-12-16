@@ -1,3 +1,5 @@
+#include <cstdio>
+
 #include "../Framebuffer.h"
 
 #include "GL.h"
@@ -41,6 +43,20 @@ bool Ren::Framebuffer_Init(const ApiContext &api, FramebufferMain &fb_main, Fram
     GLuint fb;
     glGenFramebuffers(1, &fb);
     glBindFramebuffer(GL_FRAMEBUFFER, fb);
+
+#ifndef NDEBUG
+    if (color_attachments.size() > 1) {
+        // Size asserts give no context; dump the attachment set to unbuffered stderr (stdout is
+        // block-buffered, lost on abort); pooled creation fires this once per combination.
+        for (const FramebufferAttachment &a : color_attachments) {
+            if (a) {
+                const auto &[img_main, img_cold] = storages.images[a.img];
+                fprintf(stderr, "FgDbg: FB(rP %i) attachment %s (img %i) %ix%i\n", int(render_pass.index),
+                        img_cold.name.c_str(), int(a.img.index), img_cold.params.w, img_cold.params.h);
+            }
+        }
+    }
+#endif
 
     int w = -1, h = -1;
 

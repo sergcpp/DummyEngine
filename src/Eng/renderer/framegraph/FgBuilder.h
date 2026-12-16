@@ -83,7 +83,7 @@ struct FgBufDesc {
 };
 
 inline bool operator==(const FgBufDesc &lhs, const FgBufDesc &rhs) {
-    return lhs.size == rhs.size && lhs.type == rhs.type;
+    return lhs.size == rhs.size && lhs.type == rhs.type && lhs.views == rhs.views;
 }
 
 struct FgImageViewDesc {
@@ -93,6 +93,11 @@ struct FgImageViewDesc {
     int base_layer;
     int layer_count;
 };
+
+inline bool operator==(const FgImageViewDesc &lhs, const FgImageViewDesc &rhs) {
+    return lhs.format == rhs.format && lhs.mip_level == rhs.mip_level && lhs.mip_count == rhs.mip_count &&
+           lhs.base_layer == rhs.base_layer && lhs.layer_count == rhs.layer_count;
+}
 
 struct FgImgDesc : Ren::ImgParams {
     Ren::SmallVector<FgImageViewDesc, 1> views;
@@ -218,6 +223,7 @@ class FgBuilder : public FgContext {
     void ClearResources_MemHeaps();
     void ReleaseMemHeaps();
     void BuildResourceLinkedLists();
+    void ValidateResourceLinkedLists(); // debug-only, no-op in release
 
     void ClearBuffer_AsTransfer(Ren::BufferHandle buf, Ren::CommandBuffer cmd_buf);
     void ClearBuffer_AsStorage(Ren::BufferHandle buf, Ren::CommandBuffer cmd_buf);
@@ -251,7 +257,7 @@ class FgBuilder : public FgContext {
 
     bool ready() const { return !reordered_nodes_.empty(); }
 
-    FgNode &AddNode(std::string_view name, eFgQueueType queue = eFgQueueType::Graphics);
+    FgNode &AddNode(std::string_view name);
     FgNode *FindNode(std::string_view name);
     FgNode *GetReorderedNode(const int i) { return reordered_nodes_[i]; }
 

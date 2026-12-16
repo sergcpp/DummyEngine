@@ -6,7 +6,6 @@
 
 namespace Eng {
 enum class eFgResType : uint8_t { Undefined, Buffer, Image };
-enum class eFgQueueType : uint8_t { Graphics, Compute, Transfer };
 
 struct FgAllocBufMain;
 using FgBufROHandle = Ren::Handle<FgAllocBufMain, Ren::ROTag>;

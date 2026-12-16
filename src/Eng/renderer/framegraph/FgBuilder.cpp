@@ -126,11 +126,11 @@ Eng::FgBuilder::FgBuilder(Eng::ShaderLoader &sh, PrimDraw &prim_draw)
     pi_clear_buffer_ = sh.FindOrCreatePipeline("internal/clear_buffer.comp.glsl");
 }
 
-Eng::FgNode &Eng::FgBuilder::AddNode(const std::string_view name, const eFgQueueType queue) {
+Eng::FgNode &Eng::FgBuilder::AddNode(const std::string_view name) {
     char *mem = alloc_.allocate(sizeof(FgNode) + alignof(FgNode) - 1);
     auto *new_rp =
         reinterpret_cast<FgNode *>(mem + (alignof(FgNode) - uintptr_t(mem) % alignof(FgNode)) % alignof(FgNode));
-    alloc_.construct(new_rp, name, int(nodes_.size()), queue, *this);
+    alloc_.construct(new_rp, name, int(nodes_.size()), *this);
     nodes_.emplace_back(new_rp);
     return *nodes_.back();
 }
@@ -523,8 +523,10 @@ void Eng::FgBuilder::AllocateNeededResources_Simple() {
         }
 
         assert(!fgimg_main.handle_to_use);
-        ctx_.log()->Info("Alloc img %s (%ix%i %f MB)", fgimg_cold.name.c_str(), fgimg_cold.desc.w, fgimg_cold.desc.h,
-                         float(GetDataLenBytes(fgimg_cold.desc)) * 0.000001f);
+        if (ctx_.validation_level() > 0) {
+            ctx_.log()->Info("Alloc img %s (%ix%i %f MB)", fgimg_cold.name.c_str(), fgimg_cold.desc.w,
+                             fgimg_cold.desc.h, float(GetDataLenBytes(fgimg_cold.desc)) * 0.000001f);
+        }
 
         fgimg_main.handle_to_own = ctx_.CreateImage(fgimg_cold.name, {}, fgimg_cold.desc, ctx_.default_mem_allocs());
         fgimg_main.handle_to_use = fgimg_main.handle_to_own;
@@ -571,10 +573,19 @@ void Eng::FgBuilder::ClearResources_Simple() {
         if (fgimg_cold.external || !fgimg_cold.lifetime.is_used()) {
             continue;
         }
-        if (fgimg_main.handle_to_use && fgimg_cold.alias_of != -1) {
+        // Heads own the physical image; alias members share the head's handle (the filter used
+        // to be inverted: unaliased images were never cleared, heads with k aliases k times).
+        if (fgimg_cold.alias_of == -1 && fgimg_main.handle_to_use) {
             images_to_clear.push_back(fgimg_main.handle_to_use);
         }
     }
+
+    std::sort(std::begin(buffers_to_clear), std::end(buffers_to_clear));
+    buffers_to_clear.erase(std::unique(std::begin(buffers_to_clear), std::end(buffers_to_clear)),
+                           std::end(buffers_to_clear));
+    std::sort(std::begin(images_to_clear), std::end(images_to_clear));
+    images_to_clear.erase(std::unique(std::begin(images_to_clear), std::end(images_to_clear)),
+                          std::end(images_to_clear));
 
     if (!buffers_to_clear.empty() || !images_to_clear.empty()) { // Clear resources
         Ren::CommandBuffer cmd_buf = ctx_.BegTempSingleTimeCommands();
@@ -854,6 +865,21 @@ void Eng::FgBuilder::PrepareResourceLifetimes() {
         return r1.last_used_node() < r2.first_used_node() || r2.last_used_node() < r1.first_used_node();
     };
 
+#ifndef NDEBUG
+    auto assert_chain_disjoint = [this, &disjoint_lifetimes](const Ren::SmallVector<uint32_t, 4> &chain,
+                                                             const bool is_image) {
+        for (int i = 0; i < int(chain.size()); ++i) {
+            for (int k = i + 1; k < int(chain.size()); ++k) {
+                const fg_node_range_t *l1 = is_image ? &images_.GetUnsafe(chain[i]).second.lifetime
+                                                     : &buffers_.GetUnsafe(chain[i]).second.lifetime;
+                const fg_node_range_t *l2 = is_image ? &images_.GetUnsafe(chain[k]).second.lifetime
+                                                     : &buffers_.GetUnsafe(chain[k]).second.lifetime;
+                assert(disjoint_lifetimes(*l1, *l2) && "Alias chain members must be pairwise lifetime-disjoint");
+            }
+        }
+    };
+#endif
+
     // Gather lifetimes
     for (int16_t i = 0; i < int16_t(reordered_nodes_.size()); ++i) {
         const FgNode *node = reordered_nodes_[i];
@@ -902,14 +928,13 @@ void Eng::FgBuilder::PrepareResourceLifetimes() {
                     img_aliases[it2->val] != -1) {
                     continue;
                 }
-                if (img1_cold.desc == img2_cold.desc) {
+                // Chain members must all be disjoint from the candidate (img1), not from img2:
+                // img2 is already a chain member, and disjoint(r, r) is always false.
+                if (img1_cold.desc == img2_cold.desc && img1_cold.desc.views == img2_cold.desc.views) {
                     bool disjoint = disjoint_lifetimes(img1_cold.lifetime, img2_cold.lifetime);
                     for (const int alias : img_alias_chains_[it2->val]) {
-                        if (alias == it1->val) {
-                            continue;
-                        }
                         const fg_node_range_t &lifetime = images_.GetUnsafe(alias).second.lifetime;
-                        disjoint &= disjoint_lifetimes(lifetime, img2_cold.lifetime);
+                        disjoint &= disjoint_lifetimes(lifetime, img1_cold.lifetime);
                     }
                     if (disjoint) {
                         img_aliases[it1->val] = it2->val;
@@ -940,11 +965,8 @@ void Eng::FgBuilder::PrepareResourceLifetimes() {
                     buf1_cold.desc.views == buf2_cold.desc.views) {
                     bool disjoint = disjoint_lifetimes(buf1_cold.lifetime, buf2_cold.lifetime);
                     for (const int alias : buf_alias_chains_[it2->val]) {
-                        if (alias == it1->val) {
-                            continue;
-                        }
                         const fg_node_range_t &lifetime = buffers_.GetUnsafe(alias).second.lifetime;
-                        disjoint &= disjoint_lifetimes(lifetime, buf2_cold.lifetime);
+                        disjoint &= disjoint_lifetimes(lifetime, buf1_cold.lifetime);
                     }
                     if (disjoint) {
                         buf_aliases[it1->val] = it2->val;
@@ -970,6 +992,12 @@ void Eng::FgBuilder::PrepareResourceLifetimes() {
                    images_.GetUnsafe(rhs).second.lifetime.first_used_node();
         });
 
+        // The comparator above is a valid total order only for pairwise-disjoint lifetimes
+        // (the join check in the loop above guarantees this; assert the invariant).
+#ifndef NDEBUG
+        assert_chain_disjoint(chain, true);
+#endif
+
         FgAllocImgCold &first_img = images_.GetUnsafe(chain[0]).second;
         assert(first_img.alias_of == -1);
 
@@ -993,6 +1021,10 @@ void Eng::FgBuilder::PrepareResourceLifetimes() {
             return buffers_.GetUnsafe(lhs).second.lifetime.last_used_node() <
                    buffers_.GetUnsafe(rhs).second.lifetime.first_used_node();
         });
+
+#ifndef NDEBUG
+        assert_chain_disjoint(chain, false);
+#endif
 
         FgAllocBufCold &first_buf = buffers_.GetUnsafe(chain[0]).second;
         assert(first_buf.alias_of == -1);
@@ -1151,6 +1183,101 @@ void Eng::FgBuilder::BuildResourceLinkedLists() {
             last_usage->next_use = first_usage;
         }
     }
+}
+
+void Eng::FgBuilder::ValidateResourceLinkedLists() {
+#ifndef NDEBUG
+    // Ground truth: each usage's next_use must equal its expected successor (next usage of the
+    // resource, next alias-chain member, history partner, or nullptr); history links cycle N->N+1.
+    std::vector<Ren::SmallVector<FgResource *, 32>> buf_usages(buffers_.size());
+    std::vector<Ren::SmallVector<FgResource *, 32>> img_usages(images_.size());
+
+    for (FgNode *node : reordered_nodes_) {
+        for (FgResource &r : node->input_) {
+            if (r.type == eFgResType::Buffer) {
+                buf_usages[r.opaque_handle.index].push_back(&r);
+            } else if (r.type == eFgResType::Image) {
+                img_usages[r.opaque_handle.index].push_back(&r);
+            }
+        }
+        for (FgResource &r : node->output_) {
+            if (r.type == eFgResType::Buffer) {
+                buf_usages[r.opaque_handle.index].push_back(&r);
+            } else if (r.type == eFgResType::Image) {
+                img_usages[r.opaque_handle.index].push_back(&r);
+            }
+        }
+    }
+
+    std::vector<const FgResource *> buf_expected_last(buffers_.size(), nullptr);
+    std::vector<const FgResource *> img_expected_last(images_.size(), nullptr);
+
+    // Alias chains: member k's last usage -> member k+1's first usage. The MemHeaps path resets
+    // alias_of to -1 and never wires these; detect that via the first member's alias_of.
+    for (const auto &chain : img_alias_chains_) {
+        if (chain.size() < 2 || images_.GetUnsafe(chain[1]).second.alias_of == -1) {
+            continue;
+        }
+        for (int k = 0; k + 1 < int(chain.size()); ++k) {
+            if (!img_usages[chain[k]].empty() && !img_usages[chain[k + 1]].empty()) {
+                img_expected_last[chain[k]] = img_usages[chain[k + 1]].front();
+            }
+        }
+    }
+    for (const auto &chain : buf_alias_chains_) {
+        if (chain.size() < 2 || buffers_.GetUnsafe(chain[1]).second.alias_of == -1) {
+            continue;
+        }
+        for (int k = 0; k + 1 < int(chain.size()); ++k) {
+            if (!buf_usages[chain[k]].empty() && !buf_usages[chain[k + 1]].empty()) {
+                buf_expected_last[chain[k]] = buf_usages[chain[k + 1]].front();
+            }
+        }
+    }
+
+    // History links (images only), mirroring BuildResourceLinkedLists' conditions.
+    for (auto it = std::begin(name_to_image_); it != std::end(name_to_image_); ++it) {
+        const auto &[fgimg_main, fgimg_cold] = images_.GetUnsafe(it->val);
+        if (!fgimg_cold.lifetime.is_used()) {
+            continue;
+        }
+        if (fgimg_cold.history_index != 0xffff) {
+            const auto &[hist_main, hist_cold] = images_.GetUnsafe(fgimg_cold.history_index);
+            if (hist_main.handle_to_use && !img_usages[it->val].empty() &&
+                !img_usages[fgimg_cold.history_index].empty()) {
+                img_expected_last[it->val] = img_usages[fgimg_cold.history_index].front();
+            }
+        } else if (fgimg_cold.history_of != 0xffff) {
+            const auto &[hist_main, hist_cold] = images_.GetUnsafe(fgimg_cold.history_of);
+            assert(hist_main.handle_to_use);
+            if (!img_usages[it->val].empty() && !img_usages[fgimg_cold.history_of].empty()) {
+                img_expected_last[it->val] = img_usages[fgimg_cold.history_of].front();
+            }
+        }
+    }
+
+    bool ok = true;
+    auto verify = [&ok, this](Ren::SmallVectorImpl<FgResource *> &usages, const FgResource *expected_last) {
+        for (int i = 0; i < int(usages.size()); ++i) {
+            const FgResource *expected = (i + 1 < int(usages.size())) ? usages[i + 1] : expected_last;
+            if (usages[i]->next_use != expected) {
+                ok = false;
+                ctx_.log()->Error("FgBuilder: %s: usage %d of %d has unexpected next_use",
+                                  GetResourceDebugInfo(*usages[i]).c_str(), i, int(usages.size()) - 1);
+            }
+        }
+    };
+    for (auto &usages : buf_usages) {
+        verify(usages, buf_expected_last[&usages - buf_usages.data()]);
+    }
+    for (auto &usages : img_usages) {
+        verify(usages, img_expected_last[&usages - img_usages.data()]);
+    }
+
+    assert(ok && "FgBuilder: resource linked-list validation failed (see errors above)");
+#else
+    // release: no-op
+#endif
 }
 
 void Eng::FgBuilder::Compile(Ren::Span<const std::variant<FgBufRWHandle, FgImgRWHandle>> backbuffer_sources) {
@@ -1351,6 +1478,10 @@ void Eng::FgBuilder::Compile(Ren::Span<const std::variant<FgBufRWHandle, FgImgRW
         ClearResources_Simple();
     }
 
+    if (ctx_.validation_level() == 0) {
+        return; // the per-resource report below is a debug aid
+    }
+
     const Ren::StoragesRef &storages = ctx_.storages();
 
     ctx_.log()->Info("============================================================================");
@@ -1464,6 +1595,7 @@ void Eng::FgBuilder::Execute() {
     }
 
     BuildResourceLinkedLists();
+    ValidateResourceLinkedLists();
 
 #if defined(REN_GL_BACKEND)
     rast_state_.Apply();

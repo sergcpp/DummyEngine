@@ -22,7 +22,6 @@ class FgNode {
 
     std::string name_;
     int16_t index_ = -1;
-    eFgQueueType queue_;
     FgBuilder &builder_;
     Ren::SmallVector<FgResource, 16> input_;
     Ren::SmallVector<FgResource, 16> output_;
@@ -35,8 +34,8 @@ class FgNode {
     mutable bool visited_ = false;
 
   public:
-    FgNode(std::string_view name, const int16_t index, eFgQueueType queue, FgBuilder &builder)
-        : name_(name), index_(index), queue_(queue), builder_(builder) {}
+    FgNode(std::string_view name, const int16_t index, FgBuilder &builder)
+        : name_(name), index_(index), builder_(builder) {}
 
     template <typename F> void set_execute_cb(F &&f) { execute_cb_ = f; }
 

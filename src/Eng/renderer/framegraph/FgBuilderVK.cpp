@@ -51,6 +51,8 @@ bool Eng::FgBuilder::AllocateNeededResources_MemHeaps() {
     std::vector<int> buffer_to_resource(name_to_buffer_.capacity(), -1);
     std::vector<int> image_to_resource(name_to_image_.capacity(), -1);
 
+    // Failure-path cleanup only: on success `all_resources` is cleared before this runs (end of
+    // function), so the loop sees an empty vector. Do not move the clear after the return.
     SCOPE_EXIT({
         for (resource_t &res : all_resources) {
             if (std::holds_alternative<std::monostate>(res.main)) {
@@ -562,7 +564,7 @@ bool Eng::FgBuilder::AllocateNeededResources_MemHeaps() {
         }
     }
 
-    all_resources.clear();
+    all_resources.clear(); // success signal: empties the SCOPE_EXIT cleanup above
 
     return true;
 }
@@ -610,6 +612,7 @@ void Eng::FgBuilder::ClearResources_MemHeaps() {
         }
 
         BuildResourceLinkedLists();
+        ValidateResourceLinkedLists();
 
 #if defined(REN_GL_BACKEND)
         rast_state_.Apply();
