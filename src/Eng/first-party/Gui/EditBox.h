@@ -34,7 +34,7 @@ class EditBox : public BaseElement {
 
     void Draw(Renderer *r) override;
 
-    bool HandleInput(const input_event_t &ev, const std::vector<bool> &keys_state) override;
+    bool HandleInput(const input_event_t &ev, const KeyState &keys_state) override;
 
     bool Press(const Vec2i &p, bool push);
 

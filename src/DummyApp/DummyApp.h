@@ -82,7 +82,8 @@ class DummyApp {
     void Frame();
     void Resize(int w, int h, bool novsync);
 
-    void AddEvent(Eng::eInputEvent type, uint32_t key_code, float x, float y, float dx, float dy);
+    void AddEvent(Eng::eInputEvent type, uint32_t code, float x, float y, float dx, float dy,
+                  uint64_t hw_time_us = 0);
 
 #if !defined(__ANDROID__)
     int Run(int argc, char *argv[]);

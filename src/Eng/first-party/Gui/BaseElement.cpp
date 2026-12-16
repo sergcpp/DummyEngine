@@ -54,7 +54,7 @@ bool Gui::BaseElement::Check(const Vec2f &p) const {
             p[1] <= dims_[0][1] + dims_[1][1]);
 }
 
-bool Gui::BaseElement::HandleInput(const input_event_t &ev, const std::vector<bool> &keys_state) {
+bool Gui::BaseElement::HandleInput(const input_event_t &ev, const KeyState &keys_state) {
     for (BaseElement *el : children_) {
         if (el->HandleInput(ev, keys_state)) {
             return true;

@@ -294,12 +294,12 @@ void UITest3::Draw() {
     BaseState::Draw();
 }
 
-bool UITest3::HandleInput(const Eng::input_event_t &evt, const std::vector<bool> &keys_state) {
+bool UITest3::HandleInput(const Eng::input_event_t &evt, const Gui::KeyState &keys_state) {
     using namespace Ren;
     using namespace UITest3Internal;
 
     // pt switch for touch controls
-    if (evt.type == Eng::eInputEvent::P1Down || evt.type == Eng::eInputEvent::P2Down) {
+    if (evt.type == Eng::eInputEvent::MouseButtonDown) {
         if (evt.point[0] > float(ren_ctx_->w()) * 0.9f && evt.point[1] < float(ren_ctx_->h()) * 0.1f) {
             const uint64_t new_time = Sys::GetTimeMs();
             if (new_time - click_time_ < 400) {
@@ -319,16 +319,17 @@ bool UITest3::HandleInput(const Eng::input_event_t &evt, const std::vector<bool>
     bool input_processed = true;
 
     switch (evt.type) {
-    case Eng::eInputEvent::P1Down: {
+    case Eng::eInputEvent::MouseButtonDown: {
         // const Gui::Vec2f p = Gui::MapPointToScreen(Gui::Vec2i{int(evt.point[0]), int(evt.point[1])},
         //                                            Gui::Vec2i{ren_ctx_->w(), ren_ctx_->h()});
         if (book_state_ == eBookState::BkOpened) {
         }
     } break;
-    case Eng::eInputEvent::P2Down: {
+    case Eng::eInputEvent::MouseButtonUp: {
+        if (evt.code != uint32_t(Eng::eMouseButton::Left)) {
+            break;
+        }
 
-    } break;
-    case Eng::eInputEvent::P1Up: {
         const Gui::Vec2f p = Gui::MapPointToScreen(Gui::Vec2i{int(evt.point[0]), int(evt.point[1])},
                                                    Gui::Vec2i{ren_ctx_->w(), ren_ctx_->h()});
 
@@ -385,23 +386,18 @@ bool UITest3::HandleInput(const Eng::input_event_t &evt, const std::vector<bool>
             }
         }
     } break;
-    case Eng::eInputEvent::P2Up: {
-    } break;
-    case Eng::eInputEvent::P1Move: {
+    case Eng::eInputEvent::MouseMove: {
         // const Gui::Vec2f p = Gui::MapPointToScreen(Gui::Vec2i{int(evt.point[0]), int(evt.point[1])},
         //                                            Gui::Vec2i{ren_ctx_->w(), ren_ctx_->h()});
         //  paged_reader_->Hover(p);
 
         hit_point_screen_ = {};
     } break;
-    case Eng::eInputEvent::P2Move: {
-
-    } break;
     case Eng::eInputEvent::KeyDown: {
         input_processed = false;
     } break;
     case Eng::eInputEvent::KeyUp: {
-        if (evt.key_code == Eng::eKey::Up || (evt.key_code == Eng::eKey::W && !cmdline_ui_->enabled)) {
+        if (evt.code == Eng::eKey::Up || (evt.code == Eng::eKey::W && !cmdline_ui_->enabled)) {
             // text_printer_->restart();
             paged_reader_->set_cur_page(0);
         } else {

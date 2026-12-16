@@ -173,13 +173,13 @@ bool WordPuzzleUI::Load(const Sys::JsObject &js_puzzle) {
 
 void WordPuzzleUI::Resize() { BaseElement::Resize(); }
 
-bool WordPuzzleUI::HandleInput(const Gui::input_event_t &ev, const std::vector<bool> &keys_state) {
+bool WordPuzzleUI::HandleInput(const Gui::input_event_t &ev, const Gui::KeyState &keys_state) {
     bool handled = false;
-    if (ev.type == Eng::eInputEvent::P1Down || ev.type == Eng::eInputEvent::P2Down) {
+    if (ev.type == Eng::eInputEvent::MouseButtonDown) {
         handled = Press(ToLocal(Gui::Vec2i(ev.point)), true);
-    } else if (ev.type == Eng::eInputEvent::P1Up || ev.type == Eng::eInputEvent::P2Up) {
+    } else if (ev.type == Eng::eInputEvent::MouseButtonUp) {
         handled = Press(ToLocal(Gui::Vec2i(ev.point)), false);
-    } else if (ev.type == Eng::eInputEvent::P1Move) {
+    } else if (ev.type == Eng::eInputEvent::MouseMove) {
         handled = Hover(ToLocal(Gui::Vec2i(ev.point)));
     }
 

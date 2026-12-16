@@ -104,7 +104,7 @@ bool Eng::CmdlineUI::Parse(std::string_view str, Ren::SmallVectorImpl<ArgData> &
     return !out_args.empty() && out_args[0].type == eArgType::String;
 }
 
-bool Eng::CmdlineUI::HandleInput(const Gui::input_event_t &ev, const std::vector<bool> &keys_state) {
+bool Eng::CmdlineUI::HandleInput(const Gui::input_event_t &ev, const Gui::KeyState &keys_state) {
     if (!enabled) {
         return false;
     }
@@ -112,13 +112,13 @@ bool Eng::CmdlineUI::HandleInput(const Gui::input_event_t &ev, const std::vector
     bool handled = false;
     if (ev.type == Gui::eInputEvent::KeyDown) {
         handled = true;
-        if (ev.key_code == Eng::eKey::Grave) {
+        if (ev.code == Gui::eKey::Grave) {
             enabled = !enabled;
-        } else if (ev.key_code == Gui::eKey::Delete) {
+        } else if (ev.code == Gui::eKey::Delete) {
             if (!history_.back().empty()) {
                 history_.back().pop_back();
             }
-        } else if (ev.key_code == Gui::eKey::Return) {
+        } else if (ev.code == Gui::eKey::Return) {
             command_to_execute_ = history_.back();
 
             history_.emplace_back();
@@ -126,41 +126,25 @@ bool Eng::CmdlineUI::HandleInput(const Gui::input_event_t &ev, const std::vector
             if (history_.size() > MaxHistoryLength) {
                 history_.erase(history_.begin());
             }
-        } else if (ev.key_code == Gui::eKey::Tab) {
+        } else if (ev.code == Gui::eKey::Tab) {
             Ren::String hint_str;
             NextHint(history_.back(), -1, hint_str);
             if (!hint_str.empty()) {
                 history_.back() = hint_str.c_str();
             }
-        } else if (ev.key_code == Gui::eKey::Grave) {
-            if (!history_.back().empty()) {
-                history_.emplace_back();
-                // cmdline_history_index_ = -1;
-                if (history_.size() > MaxHistoryLength) {
-                    history_.erase(history_.begin());
-                }
-            }
-        } else if (ev.key_code == Gui::eKey::Up) {
+        } else if (ev.code == Gui::eKey::Up) {
             history_index_ = std::min(++history_index_, int(history_.size()) - 2);
             history_.back() = history_[history_.size() - 2 - history_index_];
-        } else if (ev.key_code == Gui::eKey::Down) {
+        } else if (ev.code == Gui::eKey::Down) {
             history_index_ = std::max(--history_index_, 0);
             history_.back() = history_[history_.size() - 2 - history_index_];
         } else {
-            char ch = Eng::CharFromKeycode(ev.key_code);
-            if (keys_state[eKey::LeftShift] || keys_state[eKey::RightShift]) {
-                if (ch == '-') {
-                    ch = '_';
-                } else {
-                    ch = toupper(ch);
-                }
-            }
-            if (ch) {
-                history_.back() += ch;
-            } else {
-                handled = false;
-            }
+            handled = false;
         }
+    } else if (ev.type == Gui::eInputEvent::TextInput && ev.code < 128) {
+        // Layout-aware text from WM_CHAR / XLookupString; the font is ASCII-only
+        history_.back() += char(ev.code);
+        handled = true;
     }
 
     if (handled) {

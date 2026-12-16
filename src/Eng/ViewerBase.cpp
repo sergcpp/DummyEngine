@@ -1,4 +1,4 @@
-#include "ViewerBase.h"
+﻿#include "ViewerBase.h"
 
 #include <random>
 #include <thread>
@@ -15,6 +15,7 @@
 
 #include "Log.h"
 #include "ViewerStateManager.h"
+#include "input/Gamepad.h"
 #include "renderer/Renderer.h"
 #include "scene/PhysicsManager.h"
 #include "scene/SceneManager.h"
@@ -42,6 +43,8 @@ Eng::ViewerBase::ViewerBase(const int w, const int h, const int validation_level
     threads_ = std::make_unique<Sys::ThreadPool>(num_threads, Sys::eThreadPriority::Normal, "worker");
 
     input_manager_ = std::make_unique<InputManager>();
+    gamepad_manager_ = std::make_unique<GamepadManager>();
+    gamepad_manager_->Init(input_manager_.get(), log_);
 
     shader_loader_ = std::make_unique<ShaderLoader>(*ren_ctx_);
 
@@ -84,48 +87,6 @@ void Eng::ViewerBase::Resize(const int w, const int h, const bool novsync) {
 }
 
 void Eng::ViewerBase::Start() {}
-
-void Eng::ViewerBase::Frame() {
-    OPTICK_EVENT("ViewerBase::Frame");
-
-    FrameInfo &fr = fr_info_;
-
-    fr.cur_time_us = Sys::GetTimeUs();
-    if (fr.cur_time_us < fr.prev_time_us) {
-        fr.prev_time_us = 0;
-    }
-    fr.delta_time_us = fr.cur_time_us - fr.prev_time_us;
-    if (fr.delta_time_us > 200000) {
-        fr.delta_time_us = 200000;
-    }
-    fr.prev_time_us = fr.cur_time_us;
-    fr.time_acc_us += fr.delta_time_us;
-
-    uint64_t poll_time_point = fr.cur_time_us - fr.time_acc_us;
-
-    while (fr.time_acc_us >= UPDATE_DELTA) {
-        input_event_t evt;
-        while (input_manager_->PollEvent(poll_time_point, evt)) {
-            state_manager_->HandleInput(evt, input_manager_->keys_state());
-        }
-
-        state_manager_->UpdateFixed(UPDATE_DELTA);
-        fr.time_acc_us -= UPDATE_DELTA;
-
-        poll_time_point += UPDATE_DELTA;
-    }
-
-    fr.time_fract = double(fr.time_acc_us) / UPDATE_DELTA;
-
-    {
-        OPTICK_EVENT("state_manager->UpdateAnim");
-        state_manager_->UpdateAnim(fr_info_.delta_time_us);
-    }
-    {
-        OPTICK_EVENT("state_manager->Draw");
-        state_manager_->Draw();
-    }
-}
 
 void Eng::ViewerBase::Quit() { terminated = true; }
 

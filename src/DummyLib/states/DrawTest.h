@@ -78,5 +78,5 @@ class DrawTest final : public BaseState {
     void UpdateFixed(uint64_t dt_us) override;
     void UpdateAnim(uint64_t dt_us) override;
 
-    bool HandleInput(const Eng::input_event_t &evt, const std::vector<bool> &keys_state) override;
+    bool HandleInput(const Eng::input_event_t &evt, const Gui::KeyState &keys_state) override;
 };

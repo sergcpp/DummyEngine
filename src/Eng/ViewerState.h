@@ -22,6 +22,6 @@ class ViewerState {
     // Called once per frame with delta time from last frame
     virtual void UpdateAnim(const uint64_t dt_us) {}
 
-    virtual bool HandleInput(const input_event_t &, const std::vector<bool> &) { return false; }
+    virtual bool HandleInput(const input_event_t &, const Gui::KeyState &) { return false; }
 };
 } // namespace Eng

@@ -31,7 +31,7 @@ class CmdlineUI final : public Gui::BaseElement {
 
     int NextHint(std::string_view str, int i, Ren::String &out_str) const;
 
-    bool HandleInput(const Gui::input_event_t &ev, const std::vector<bool> &keys_state) override;
+    bool HandleInput(const Gui::input_event_t &ev, const Gui::KeyState &keys_state) override;
 
     void Draw(Gui::Renderer *r) override;
 

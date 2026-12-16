@@ -51,7 +51,17 @@ set(SOURCE_FILES Config.h
                  ViewerStateManager.cpp)
 
 set(INPUT_SOURCE_FILES input/InputManager.h
-                       input/InputManager.cpp)
+                       input/InputManager.cpp
+                       input/Actions.h
+                       input/Actions.cpp
+                       input/Gamepad.h
+                       input/Gamepad.cpp
+                       input/HidGamepad.h
+                       input/HidGamepad.cpp)
+
+# HidGamepad.cpp pulls in setupapi/hidsdi (commctrl.h chain); merging it into a
+# unity blob breaks on NEAR macro state. It compiles clean standalone.
+set_source_files_properties(input/HidGamepad.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
 
 set(RENDERER_SOURCES    renderer/BlueNoise_Heitz.h
                         renderer/BlueNoise_Heitz.cpp
@@ -307,6 +317,7 @@ target_include_directories(Eng PUBLIC third-party)
 target_include_directories(Eng PUBLIC third-party/glslang/include)
 target_include_directories(Eng PUBLIC third-party/vpx/include)
 if (WIN32)
+    target_link_libraries(Eng setupapi hid)
     if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         target_link_directories(Eng PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third-party/vtune/win/x64)
         target_link_directories(Eng PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third-party/vpx/win/Release/x64)

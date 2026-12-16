@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../input/Actions.h"
 #include "../input/InputManager.h"
 #include <Ren/math/Mat.h>
 
@@ -8,6 +9,7 @@ class FreeCamController {
     float move_region_frac_;
     int width_, height_;
     int view_pointer_ = 0, move_pointer_ = 0;
+    const ActionMap *actions_ = nullptr;
 
     float fwd_press_speed_ = 0, side_press_speed_ = 0, fwd_touch_speed_ = 0, side_touch_speed_ = 0;
 
@@ -15,6 +17,8 @@ class FreeCamController {
     FreeCamController(int width, int height, float move_region_frac);
 
     void Resize(int w, int h);
+
+    void SetActions(const ActionMap *actions) { actions_ = actions; }
 
     void Update(uint64_t dt_us);
 

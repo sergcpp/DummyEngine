@@ -53,42 +53,35 @@ void Gui::EditBox::Draw(Renderer *r) {
     }
 }
 
-bool Gui::EditBox::HandleInput(const input_event_t &ev, const std::vector<bool> &keys_state) {
+bool Gui::EditBox::HandleInput(const input_event_t &ev, const KeyState &keys_state) {
     bool consumed = false;
-    if (ev.type == eInputEvent::P1Down || ev.type == eInputEvent::P2Down) {
-        consumed = Press(Vec2i(ev.point), true);
-    } else if (ev.type == eInputEvent::P1Up || ev.type == eInputEvent::P2Up) {
-        consumed = Press(Vec2i(ev.point), false);
-    } else if (ev.type == eInputEvent::P1Move) {
+    if (ev.type == eInputEvent::MouseButtonDown || ev.type == eInputEvent::MouseButtonUp) {
+        consumed = Press(Vec2i(ev.point), ev.type == eInputEvent::MouseButtonDown);
+    } else if (ev.type == eInputEvent::MouseMove) {
         // consumed = Hover(ToLocal(Gui::Vec2i(ev.point)));
+    } else if (ev.type == eInputEvent::TextInput) {
+        if (focused_) {
+            AddChar(int(ev.code));
+            updated_signal.FireN(lines_[current_line_]);
+        }
     } else if (ev.type == eInputEvent::KeyDown) {
         // input_processed = false;
 
-        if (ev.key_code == eKey::LeftShift || ev.key_code == eKey::RightShift) {
-        } else if (ev.key_code == eKey::Return) {
+        if (ev.code == eKey::LeftShift || ev.code == eKey::RightShift) {
+        } else if (ev.code == eKey::Return) {
             InsertLine({});
-        } else if (ev.key_code == eKey::Left) {
+        } else if (ev.code == eKey::Left) {
             MoveCursorH(-1);
-        } else if (ev.key_code == eKey::Right) {
+        } else if (ev.code == eKey::Right) {
             MoveCursorH(1);
-        } else if (ev.key_code == eKey::Up) {
+        } else if (ev.code == eKey::Up) {
             MoveCursorV(-1);
-        } else if (ev.key_code == eKey::Down) {
+        } else if (ev.code == eKey::Down) {
             MoveCursorV(1);
-        } else if (ev.key_code == eKey::Delete) {
+        } else if (ev.code == eKey::Delete) {
             DeleteBck();
-        } else if (ev.key_code == eKey::DeleteForward) {
+        } else if (ev.code == eKey::DeleteForward) {
             DeleteFwd();
-        } else {
-            char ch = CharFromKeycode(ev.key_code);
-            if (keys_state[eKey::LeftShift] || keys_state[eKey::RightShift]) {
-                if (ch == '-') {
-                    ch = '_';
-                } else {
-                    ch = char(std::toupper(ch));
-                }
-            }
-            AddChar(ch);
         }
 
         updated_signal.FireN(lines_[current_line_]);

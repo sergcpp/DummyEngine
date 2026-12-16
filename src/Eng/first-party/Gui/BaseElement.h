@@ -67,7 +67,7 @@ class BaseElement {
     [[nodiscard]] virtual bool Check(const Vec2i &p) const;
     [[nodiscard]] virtual bool Check(const Vec2f &p) const;
 
-    virtual bool HandleInput(const input_event_t &ev, const std::vector<bool> &keys_state);
+    virtual bool HandleInput(const input_event_t &ev, const KeyState &keys_state);
 
     virtual void Draw(Renderer *r);
 

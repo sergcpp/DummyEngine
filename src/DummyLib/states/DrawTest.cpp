@@ -370,13 +370,34 @@ void DrawTest::UpdateFixed(const uint64_t dt_us) {
     prev_view_origin_ = next_view_origin_;
 
     if (cam_frames_.empty()) {
+        const float stick_fwd = actions_.AxisValue(Eng::eActionId::MoveForward),
+                    stick_side = actions_.AxisValue(Eng::eActionId::MoveRight);
+
         const float fwd_speed =
-                        std::max(std::min(fwd_press_speed_ + fwd_touch_speed_, max_fwd_speed_), -max_fwd_speed_),
+                        std::max(std::min(fwd_press_speed_ + fwd_touch_speed_ + stick_fwd * max_fwd_speed_,
+                                          max_fwd_speed_),
+                                 -max_fwd_speed_),
                     side_speed =
-                        std::max(std::min(side_press_speed_ + side_touch_speed_, max_fwd_speed_), -max_fwd_speed_);
+                        std::max(std::min(side_press_speed_ + side_touch_speed_ + stick_side * max_fwd_speed_,
+                                          max_fwd_speed_),
+                                 -max_fwd_speed_);
 
         next_view_origin_ += view_dir_ * fwd_speed;
         next_view_origin_ += side * side_speed;
+
+        // Gamepad right stick look; same axis convention as the right-drag mouse look
+        const float look_x = actions_.AxisValue(Eng::eActionId::LookX), look_y = actions_.AxisValue(Eng::eActionId::LookY);
+        if (look_x != 0.0f || look_y != 0.0f) {
+            const double dt_s = double(dt_us) * 0.000001;
+            Vec3d up_cam = Cross(side, view_dir_);
+
+            Mat4d rot;
+            rot = Rotate(rot, 2.0 * dt_s * double(look_x), up_cam);
+            rot = Rotate(rot, -2.0 * dt_s * double(look_y), side);
+
+            view_dir_ = Mat3d(rot) * view_dir_;
+            invalidate_view_ = true;
+        }
     }
 
     Eng::SceneData &scene = scene_manager_->scene_data();
@@ -506,29 +527,30 @@ void DrawTest::UpdateAnim(const uint64_t dt_us) {
     // Make sure we use latest camera rotation (reduce lag)
     Vec3d view_dir = view_dir_;
     int view_pointer = view_pointer_;
-    for (const Eng::input_event_t &evt : viewer_->input_manager()->peek_events()) {
+    Eng::input_event_t pending_events[256];
+    const size_t pending_count = viewer_->input_manager()->PeekPending(pending_events, 256);
+    for (size_t pending_i = 0; pending_i < pending_count; ++pending_i) {
+        const Eng::input_event_t &evt = pending_events[pending_i];
         switch (evt.type) {
-        case Eng::eInputEvent::P1Down:
-            if (view_pointer == 0) {
-                view_pointer = 1;
+        case Eng::eInputEvent::MouseButtonDown:
+            if (evt.code == uint32_t(Eng::eMouseButton::Left)) {
+                if (view_pointer == 0) {
+                    view_pointer = 1;
+                }
+            } else if (evt.code == uint32_t(Eng::eMouseButton::Right)) {
+                if (view_pointer == 0) {
+                    view_pointer = 2;
+                }
             }
             break;
-        case Eng::eInputEvent::P2Down:
-            if (view_pointer == 0) {
-                view_pointer = 2;
-            }
-            break;
-        case Eng::eInputEvent::P1Up:
-            if (view_pointer == 1) {
+        case Eng::eInputEvent::MouseButtonUp:
+            if (evt.code == uint32_t(Eng::eMouseButton::Left) && view_pointer == 1) {
+                view_pointer = 0;
+            } else if (evt.code == uint32_t(Eng::eMouseButton::Right) && view_pointer == 2) {
                 view_pointer = 0;
             }
             break;
-        case Eng::eInputEvent::P2Up:
-            if (view_pointer == 2) {
-                view_pointer = 0;
-            }
-            break;
-        case Eng::eInputEvent::P1Move:
+        case Eng::eInputEvent::MouseMove:
             if (view_pointer == 1) {
                 Vec3d side = Normalize(Cross(view_dir, view_up_));
                 Vec3d up = Cross(side, view_dir);
@@ -541,10 +563,7 @@ void DrawTest::UpdateAnim(const uint64_t dt_us) {
                 view_dir = rot_m3 * view_dir;
 
                 invalidate_view_ = true;
-            }
-            break;
-        case Eng::eInputEvent::P2Move:
-            if (view_pointer == 2) {
+            } else if (view_pointer == 2) {
                 Vec3d side = Normalize(Cross(view_dir, view_up_));
                 Vec3d up = Cross(side, view_dir);
 
@@ -581,7 +600,7 @@ void DrawTest::UpdateAnim(const uint64_t dt_us) {
     BaseState::UpdateAnim(dt_us);
 }
 
-bool DrawTest::HandleInput(const Eng::input_event_t &evt, const std::vector<bool> &keys_state) {
+bool DrawTest::HandleInput(const Eng::input_event_t &evt, const Gui::KeyState &keys_state) {
     using namespace Ren;
     using namespace DrawTestInternal;
 
@@ -591,7 +610,7 @@ bool DrawTest::HandleInput(const Eng::input_event_t &evt, const std::vector<bool
     }
 
     // pt switch for touch controls
-    if (evt.type == Eng::eInputEvent::P1Down || evt.type == Eng::eInputEvent::P2Down) {
+    if (evt.type == Eng::eInputEvent::MouseButtonDown) {
         if (evt.point[0] > float(ren_ctx_->w()) * 0.9f && evt.point[1] < float(ren_ctx_->h()) * 0.1f) {
             const uint64_t new_time = Sys::GetTimeMs();
             if (new_time - click_time_ < 400) {
@@ -611,44 +630,48 @@ bool DrawTest::HandleInput(const Eng::input_event_t &evt, const std::vector<bool
     const Ren::Vec3d view_dir_before = view_dir_, view_up_before = view_up_;
 
     switch (evt.type) {
-    case Eng::eInputEvent::P1Down:
-        if (evt.point[0] < (float(ren_ctx_->w()) / 3) && move_pointer_ == 0) {
-            move_pointer_ = 1;
-        } else if (view_pointer_ == 0) {
-            view_pointer_ = 1;
+    case Eng::eInputEvent::MouseButtonDown:
+        if (evt.code == uint32_t(Eng::eMouseButton::Left)) {
+            if (evt.point[0] < (float(ren_ctx_->w()) / 3) && move_pointer_ == 0) {
+                move_pointer_ = 1;
+            } else if (view_pointer_ == 0) {
+                view_pointer_ = 1;
+            }
+        } else if (evt.code == uint32_t(Eng::eMouseButton::Right)) {
+            if (evt.point[0] < (float(ren_ctx_->w()) / 3) && move_pointer_ == 0) {
+                move_pointer_ = 2;
+            } else if ((keys_state.IsDown(Eng::eKey::LeftShift) ||
+                        keys_state.IsDown(Eng::eKey::RightShift)) &&
+                       sun_pointer_ == 0) {
+                sun_pointer_ = 2;
+            } else if (view_pointer_ == 0) {
+                view_pointer_ = 2;
+            }
         }
         break;
-    case Eng::eInputEvent::P2Down:
-        if (evt.point[0] < (float(ren_ctx_->w()) / 3) && move_pointer_ == 0) {
-            move_pointer_ = 2;
-        } else if ((keys_state[Eng::eKey::LeftShift] || keys_state[Eng::eKey::RightShift]) && sun_pointer_ == 0) {
-            sun_pointer_ = 2;
-        } else if (view_pointer_ == 0) {
-            view_pointer_ = 2;
+    case Eng::eInputEvent::MouseButtonUp:
+        if (evt.code == uint32_t(Eng::eMouseButton::Left)) {
+            if (move_pointer_ == 1) {
+                move_pointer_ = 0;
+                fwd_touch_speed_ = 0;
+                side_touch_speed_ = 0;
+            } else if (view_pointer_ == 1) {
+                view_pointer_ = 0;
+            }
+        } else if (evt.code == uint32_t(Eng::eMouseButton::Right)) {
+            if (move_pointer_ == 2) {
+                move_pointer_ = 0;
+                fwd_touch_speed_ = 0;
+                side_touch_speed_ = 0;
+            } else if (sun_pointer_ == 2) {
+                sun_pointer_ = 0;
+            } else if (view_pointer_ == 2) {
+                view_pointer_ = 0;
+            }
         }
         break;
-    case Eng::eInputEvent::P1Up:
-        if (move_pointer_ == 1) {
-            move_pointer_ = 0;
-            fwd_touch_speed_ = 0;
-            side_touch_speed_ = 0;
-        } else if (view_pointer_ == 1) {
-            view_pointer_ = 0;
-        }
-        break;
-    case Eng::eInputEvent::P2Up:
-        if (move_pointer_ == 2) {
-            move_pointer_ = 0;
-            fwd_touch_speed_ = 0;
-            side_touch_speed_ = 0;
-        } else if (sun_pointer_ == 2) {
-            sun_pointer_ = 0;
-        } else if (view_pointer_ == 2) {
-            view_pointer_ = 0;
-        }
-        break;
-    case Eng::eInputEvent::P1Move:
-        if (move_pointer_ == 1) {
+    case Eng::eInputEvent::MouseMove:
+        if (move_pointer_ == 1 || move_pointer_ == 2) {
             side_touch_speed_ += evt.move[0] * 0.002f;
             side_touch_speed_ = std::max(std::min(side_touch_speed_, max_fwd_speed_), -max_fwd_speed_);
 
@@ -661,6 +684,18 @@ bool DrawTest::HandleInput(const Eng::input_event_t &evt, const std::vector<bool
             Mat4d rot;
             rot = Rotate(rot, -0.005 * evt.move[0], up);
             rot = Rotate(rot, 0.005 * evt.move[1], side);
+
+            auto rot_m3 = Mat3d(rot);
+            view_dir_ = rot_m3 * view_dir_;
+
+            invalidate_view_ = true;
+        } else if (view_pointer_ == 2) {
+            Vec3d side = Normalize(Cross(view_dir_, view_up_));
+            Vec3d up = Cross(side, view_dir_);
+
+            Mat4d rot;
+            rot = Rotate(rot, 0.01 * evt.move[0], up);
+            rot = Rotate(rot, -0.01 * evt.move[1], side);
 
             auto rot_m3 = Mat3d(rot);
             view_dir_ = rot_m3 * view_dir_;
@@ -679,51 +714,30 @@ bool DrawTest::HandleInput(const Eng::input_event_t &evt, const std::vector<bool
             sun_dir_ = Vec3f(Normalize(rot_m3 * Vec3d(sun_dir_)));
         }
         break;
-    case Eng::eInputEvent::P2Move:
-        if (move_pointer_ == 2) {
-            side_touch_speed_ += evt.move[0] * 0.002f;
-            side_touch_speed_ = std::max(std::min(side_touch_speed_, max_fwd_speed_), -max_fwd_speed_);
-
-            fwd_touch_speed_ += evt.move[1] * 0.002f;
-            fwd_touch_speed_ = std::max(std::min(fwd_touch_speed_, max_fwd_speed_), -max_fwd_speed_);
-        } else if (view_pointer_ == 2) {
-            Vec3d side = Normalize(Cross(view_dir_, view_up_));
-            Vec3d up = Cross(side, view_dir_);
-
-            Mat4d rot;
-            rot = Rotate(rot, 0.01 * evt.move[0], up);
-            rot = Rotate(rot, -0.01 * evt.move[1], side);
-
-            auto rot_m3 = Mat3d(rot);
-            view_dir_ = rot_m3 * view_dir_;
-
-            invalidate_view_ = true;
-        }
-        break;
     case Eng::eInputEvent::KeyDown: {
-        if ((evt.key_code == Eng::eKey::Up && !cmdline_ui_->enabled) ||
-            (evt.key_code == Eng::eKey::W && (!cmdline_ui_->enabled || view_pointer_))) {
+        if ((evt.code == Eng::eKey::Up && !cmdline_ui_->enabled) ||
+            (evt.code == Eng::eKey::W && (!cmdline_ui_->enabled || view_pointer_))) {
             fwd_press_speed_ = max_fwd_speed_;
-        } else if ((evt.key_code == Eng::eKey::Down && !cmdline_ui_->enabled) ||
-                   (evt.key_code == Eng::eKey::S && (!cmdline_ui_->enabled || view_pointer_))) {
+        } else if ((evt.code == Eng::eKey::Down && !cmdline_ui_->enabled) ||
+                   (evt.code == Eng::eKey::S && (!cmdline_ui_->enabled || view_pointer_))) {
             fwd_press_speed_ = -max_fwd_speed_;
-        } else if (evt.key_code == Eng::eKey::Left ||
-                   (evt.key_code == Eng::eKey::A && (!cmdline_ui_->enabled || view_pointer_))) {
+        } else if (evt.code == Eng::eKey::Left ||
+                   (evt.code == Eng::eKey::A && (!cmdline_ui_->enabled || view_pointer_))) {
             side_press_speed_ = -max_fwd_speed_;
-        } else if (evt.key_code == Eng::eKey::Right ||
-                   (evt.key_code == Eng::eKey::D && (!cmdline_ui_->enabled || view_pointer_))) {
+        } else if (evt.code == Eng::eKey::Right ||
+                   (evt.code == Eng::eKey::D && (!cmdline_ui_->enabled || view_pointer_))) {
             side_press_speed_ = max_fwd_speed_;
-            //} else if (evt.key_code == KeySpace) {
+            //} else if (evt.code == KeySpace) {
             //    wind_vector_goal_ = Ren::Vec3f{1, 0, 0};
         }
     } break;
     case Eng::eInputEvent::KeyUp: {
         if (!cmdline_ui_->enabled || view_pointer_) {
-            if (evt.key_code == Eng::eKey::Up || evt.key_code == Eng::eKey::W || evt.key_code == Eng::eKey::Down ||
-                evt.key_code == Eng::eKey::S) {
+            if (evt.code == Eng::eKey::Up || evt.code == Eng::eKey::W || evt.code == Eng::eKey::Down ||
+                evt.code == Eng::eKey::S) {
                 fwd_press_speed_ = 0;
-            } else if (evt.key_code == Eng::eKey::Left || evt.key_code == Eng::eKey::A ||
-                       evt.key_code == Eng::eKey::Right || evt.key_code == Eng::eKey::D) {
+            } else if (evt.code == Eng::eKey::Left || evt.code == Eng::eKey::A ||
+                       evt.code == Eng::eKey::Right || evt.code == Eng::eKey::D) {
                 side_press_speed_ = 0;
             }
         }

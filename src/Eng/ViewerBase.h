@@ -30,6 +30,7 @@ namespace Eng {
 class FlowControl;
 class ViewerStateManager;
 class ILog;
+class GamepadManager;
 class InputManager;
 class PhysicsManager;
 class Random;
@@ -46,6 +47,7 @@ class ViewerBase {
     std::unique_ptr<Snd::Context> snd_ctx_;
     std::unique_ptr<Sys::ThreadPool> threads_;
     std::unique_ptr<InputManager> input_manager_;
+    std::unique_ptr<GamepadManager> gamepad_manager_;
     std::unique_ptr<ShaderLoader> shader_loader_;
     std::unique_ptr<FlowControl> flow_control_;
     std::unique_ptr<Random> random_;
@@ -69,6 +71,7 @@ class ViewerBase {
     Snd::Context *snd_ctx() { return snd_ctx_.get(); }
     Sys::ThreadPool *threads() { return threads_.get(); }
     InputManager *input_manager() { return input_manager_.get(); }
+    GamepadManager *gamepad_manager() { return gamepad_manager_.get(); }
     ShaderLoader *shader_loader() { return shader_loader_.get(); }
     FlowControl *flow_control() { return flow_control_.get(); }
     Random *random() { return random_.get(); }
@@ -82,7 +85,9 @@ class ViewerBase {
     virtual void Resize(int w, int h, bool novsync);
 
     virtual void Start();
-    virtual void Frame();
+    // App-level viewer drives the frame; input pumping belongs to the states
+    // (BaseState::UpdateFrame on the frontend thread, LoadingState::Draw).
+    virtual void Frame() = 0;
     virtual void Quit();
 
     std::atomic_bool terminated;

@@ -40,6 +40,12 @@ else()
     endif()
 endif()
 
+if(WIN32)
+    list(APPEND SOURCE_FILES Win32Input.h Win32Input.cpp)
+elseif(NOT APPLE AND NOT CMAKE_SYSTEM_NAME MATCHES "Android")
+    list(APPEND SOURCE_FILES XlibInput.h XlibInput.cpp)
+endif()
+
 if(NOT CMAKE_SYSTEM_NAME MATCHES "Android")
 	list(APPEND SOURCE_FILES main_pc.cpp)
 else()

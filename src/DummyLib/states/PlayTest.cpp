@@ -44,6 +44,7 @@ PlayTest::PlayTest(Viewer *viewer) : BaseState(viewer) {
     dialog_font_ = viewer->font_storage()->FindFont("book_main_font");
 
     cam_ctrl_ = std::make_unique<Eng::FreeCamController>(ren_ctx_->w(), ren_ctx_->h(), 0.3f);
+    cam_ctrl_->SetActions(&actions_);
 
     test_dialog_ = std::make_unique<Eng::ScriptedDialog>(*ren_ctx_, *snd_ctx_, *scene_manager_);
 
@@ -278,12 +279,12 @@ void PlayTest::DrawUI(Gui::Renderer *r, Gui::BaseElement *root) {
     seq_cap_ui_->Draw(r);
 }
 
-bool PlayTest::HandleInput(const Eng::input_event_t &evt, const std::vector<bool> &keys_state) {
+bool PlayTest::HandleInput(const Eng::input_event_t &evt, const Gui::KeyState &keys_state) {
     using namespace Ren;
     using namespace PlayTestInternal;
 
     // pt switch for touch controls
-    if (evt.type == Eng::eInputEvent::P1Down || evt.type == Eng::eInputEvent::P2Down) {
+    if (evt.type == Eng::eInputEvent::MouseButtonDown) {
         if (evt.point[0] > float(ren_ctx_->w()) * 0.9f && evt.point[1] < float(ren_ctx_->h()) * 0.1f) {
             const uint64_t new_time = Sys::GetTimeMs();
             if (new_time - click_time_ms_ < 400) {
@@ -302,51 +303,51 @@ bool PlayTest::HandleInput(const Eng::input_event_t &evt, const std::vector<bool
     bool input_processed = false;
 
     switch (evt.type) {
-    case Eng::eInputEvent::P1Down: {
-        const Gui::Vec2f p = Gui::MapPointToScreen(Gui::Vec2i{int(evt.point[0]), int(evt.point[1])},
-                                                   Gui::Vec2i{ren_ctx_->w(), ren_ctx_->h()});
-        if (dial_edit_mode_ == 0 && seq_edit_ui_->Check(p)) {
-            // seq_edit_ui_->Press(p, true);
-            input_processed = true;
-        } else if (dial_edit_mode_ == 1 && dialog_edit_ui_->Check(p)) {
-            // dialog_edit_ui_->Press(p, true);
-            input_processed = true;
+    case Eng::eInputEvent::MouseButtonDown: {
+        if (evt.code == uint32_t(Eng::eMouseButton::Left)) {
+            const Gui::Vec2f p = Gui::MapPointToScreen(Gui::Vec2i{int(evt.point[0]), int(evt.point[1])},
+                                                       Gui::Vec2i{ren_ctx_->w(), ren_ctx_->h()});
+            if (dial_edit_mode_ == 0 && seq_edit_ui_->Check(p)) {
+                // seq_edit_ui_->Press(p, true);
+                input_processed = true;
+            } else if (dial_edit_mode_ == 1 && dialog_edit_ui_->Check(p)) {
+                // dialog_edit_ui_->Press(p, true);
+                input_processed = true;
+            }
+        } else if (evt.code == uint32_t(Eng::eMouseButton::Right)) {
+            const Gui::Vec2f p = Gui::MapPointToScreen(Gui::Vec2i{int(evt.point[0]), int(evt.point[1])},
+                                                       Gui::Vec2i{ren_ctx_->w(), ren_ctx_->h()});
+            if (dial_edit_mode_ == 0 && seq_edit_ui_->Check(p)) {
+                seq_edit_ui_->PressRMB(p, true);
+                input_processed = true;
+            } else if (dial_edit_mode_ == 1 && dialog_edit_ui_->Check(p)) {
+                dialog_edit_ui_->PressRMB(p, true);
+                input_processed = true;
+            }
         }
     } break;
-    case Eng::eInputEvent::P2Down: {
+    case Eng::eInputEvent::MouseButtonUp: {
         const Gui::Vec2f p = Gui::MapPointToScreen(Gui::Vec2i{int(evt.point[0]), int(evt.point[1])},
                                                    Gui::Vec2i{ren_ctx_->w(), ren_ctx_->h()});
-        if (dial_edit_mode_ == 0 && seq_edit_ui_->Check(p)) {
-            seq_edit_ui_->PressRMB(p, true);
-            input_processed = true;
-        } else if (dial_edit_mode_ == 1 && dialog_edit_ui_->Check(p)) {
-            dialog_edit_ui_->PressRMB(p, true);
-            input_processed = true;
+        if (evt.code == uint32_t(Eng::eMouseButton::Left)) {
+            if (dial_edit_mode_ == 0) {
+                // seq_edit_ui_->Press(p, false);
+                input_processed = seq_edit_ui_->Check(p);
+            } else if (dial_edit_mode_ == 1) {
+                // dialog_edit_ui_->Press(p, false);
+                input_processed = dialog_edit_ui_->Check(p);
+            }
+        } else if (evt.code == uint32_t(Eng::eMouseButton::Right)) {
+            if (dial_edit_mode_ == 0) {
+                seq_edit_ui_->PressRMB(p, false);
+                input_processed = seq_edit_ui_->Check(p);
+            } else if (dial_edit_mode_ == 1) {
+                dialog_edit_ui_->PressRMB(p, false);
+                input_processed = dialog_edit_ui_->Check(p);
+            }
         }
     } break;
-    case Eng::eInputEvent::P1Up: {
-        const Gui::Vec2f p = Gui::MapPointToScreen(Gui::Vec2i{int(evt.point[0]), int(evt.point[1])},
-                                                   Gui::Vec2i{ren_ctx_->w(), ren_ctx_->h()});
-        if (dial_edit_mode_ == 0) {
-            // seq_edit_ui_->Press(p, false);
-            input_processed = seq_edit_ui_->Check(p);
-        } else if (dial_edit_mode_ == 1) {
-            // dialog_edit_ui_->Press(p, false);
-            input_processed = dialog_edit_ui_->Check(p);
-        }
-    } break;
-    case Eng::eInputEvent::P2Up: {
-        const Gui::Vec2f p = Gui::MapPointToScreen(Gui::Vec2i{int(evt.point[0]), int(evt.point[1])},
-                                                   Gui::Vec2i{ren_ctx_->w(), ren_ctx_->h()});
-        if (dial_edit_mode_ == 0) {
-            seq_edit_ui_->PressRMB(p, false);
-            input_processed = seq_edit_ui_->Check(p);
-        } else if (dial_edit_mode_ == 1) {
-            dialog_edit_ui_->PressRMB(p, false);
-            input_processed = dialog_edit_ui_->Check(p);
-        }
-    } break;
-    case Eng::eInputEvent::P1Move: {
+    case Eng::eInputEvent::MouseMove: {
         // const Gui::Vec2f p = Gui::MapPointToScreen(Gui::Vec2i{int(evt.point[0]), int(evt.point[1])},
         //                                            Gui::Vec2i{ren_ctx_->w(), ren_ctx_->h()});
         if (dial_edit_mode_ == 0) {
@@ -355,35 +356,32 @@ bool PlayTest::HandleInput(const Eng::input_event_t &evt, const std::vector<bool
             // dialog_edit_ui_->Hover(p);
         }
     } break;
-    case Eng::eInputEvent::P2Move: {
-
-    } break;
     case Eng::eInputEvent::KeyDown: {
         input_processed = false;
 
-        if (evt.key_code == Eng::eKey::LeftShift || evt.key_code == Eng::eKey::RightShift) {
-        } else if (evt.key_code == Eng::eKey::Return) {
+        if (evt.code == Eng::eKey::LeftShift || evt.code == Eng::eKey::RightShift) {
+        } else if (evt.code == Eng::eKey::Return) {
 
-        } else if (evt.key_code == Eng::eKey::Left) {
+        } else if (evt.code == Eng::eKey::Left) {
 
-        } else if (evt.key_code == Eng::eKey::Right) {
+        } else if (evt.code == Eng::eKey::Right) {
 
-        } else if (evt.key_code == Eng::eKey::Up) {
+        } else if (evt.code == Eng::eKey::Up) {
 
-        } else if (evt.key_code == Eng::eKey::Down) {
+        } else if (evt.code == Eng::eKey::Down) {
 
-        } else if (evt.key_code == Eng::eKey::Delete) {
+        } else if (evt.code == Eng::eKey::Delete) {
 
-        } else if (evt.key_code == Eng::eKey::DeleteForward) {
-        } else if (evt.key_code == Eng::eKey::Tab) {
+        } else if (evt.code == Eng::eKey::DeleteForward) {
+        } else if (evt.code == Eng::eKey::Tab) {
             if (dial_edit_mode_ == 1) {
                 dial_edit_mode_ = 0;
             } else {
                 dial_edit_mode_ = 1;
             }
         } else {
-            char ch = Eng::CharFromKeycode(evt.key_code);
-            if (keys_state[Eng::eKey::LeftShift] || keys_state[Eng::eKey::RightShift]) {
+            char ch = Eng::CharFromKeycode(evt.code);
+            if (keys_state.IsDown(Eng::eKey::LeftShift) || keys_state.IsDown(Eng::eKey::RightShift)) {
                 if (ch == '-') {
                     ch = '_';
                 } else {
@@ -394,12 +392,12 @@ bool PlayTest::HandleInput(const Eng::input_event_t &evt, const std::vector<bool
     } break;
     case Eng::eInputEvent::KeyUp: {
         input_processed = true;
-        if (evt.key_code == Eng::eKey::Space) {
+        if (evt.code == Eng::eKey::Space) {
             play_started_time_s_ = 0.001f * Sys::GetTimeMs() - seq_edit_ui_->GetTime();
             is_playing_ = !is_playing_;
-        } else if (evt.key_code == Eng::eKey::F5) {
+        } else if (evt.code == Eng::eKey::F5) {
             LoadSequence(SEQ_NAME);
-        } else if (evt.key_code == Eng::eKey::F6) {
+        } else if (evt.code == Eng::eKey::F6) {
             SaveSequence(SEQ_NAME);
         } else {
             input_processed = false;

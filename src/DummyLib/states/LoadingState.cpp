@@ -116,7 +116,7 @@ void LoadingState::Draw() {
         while (fr.time_acc_us >= Eng::UPDATE_DELTA) {
             Eng::input_event_t evt;
             while (input_manager->PollEvent(poll_time_point, evt)) {
-                this->HandleInput(evt, input_manager->keys_state());
+                this->HandleInput(evt, input_manager->keys());
             }
 
             this->UpdateFixed(Eng::UPDATE_DELTA);
@@ -202,7 +202,7 @@ void LoadingState::Draw() {
     }
 }
 
-bool LoadingState::HandleInput(const Eng::input_event_t &evt, const std::vector<bool> &keys_state) {
+bool LoadingState::HandleInput(const Eng::input_event_t &evt, const Gui::KeyState &keys_state) {
     const bool handled = ui_root_->HandleInput(evt, keys_state);
     if (handled) {
         return true;

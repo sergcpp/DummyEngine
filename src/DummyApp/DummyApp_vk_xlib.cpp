@@ -1,4 +1,4 @@
-#include "DummyApp.h"
+﻿#include "DummyApp.h"
 
 #include <cstring>
 
@@ -20,6 +20,7 @@ __itt_domain *__g_itt_domain = __itt_domain_create("Global"); // NOLINT
 #include <Sys/Time_.h>
 
 #include "../DummyLib/Viewer.h"
+#include "XlibInput.h"
 
 namespace Ren {
 extern Display  *g_dpy;
@@ -29,31 +30,6 @@ extern Window    g_win;
 namespace {
 DummyApp *g_app = nullptr;
 
-const int KeycodeOffset = 8;
-
-const unsigned char ScancodeToHID_table[256] = {
-    0,   41, 30,  31,  32,  33,  34,  35,  36,  37,  38,  39,  45,  46,  42,  43, 20, 26,
-    8,   21, 23,  28,  24,  12,  18,  19,  47,  48,  158, 224, 4,   22,  7,   9,  10, 11,
-    13,  14, 15,  51,  52,  53,  225, 49,  29,  27,  6,   25,  5,   17,  16,  54, 55, 56,
-    229, 85, 226, 44,  57,  58,  59,  60,  61,  62,  63,  64,  65,  66,  67,  83, 71, 95,
-    96,  97, 86,  92,  93,  94,  87,  89,  90,  91,  98,  99,  0,   0,   100, 68, 69, 0,
-    0,   0,  0,   0,   0,   0,   88,  228, 84,  154, 230, 0,   74,  82,  75,  80, 79, 77,
-    81,  78, 73,  76,  0,   0,   0,   0,   0,   103, 0,   72,  0,   0,   0,   0,  0,  227,
-    231, 0,  0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   118, 0,   0,  0,  0,
-    0,   0,  0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,  0,  0,
-    0,   0,  0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,  0,  0,
-    0,   0,  0,   104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 0,  0,  0,
-    0,   0,  0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,  0,  0,
-    0,   0,  0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,  0,  0,
-    0,   0,  0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,  0,  0,
-    0,   0,  0,   0};
-
-uint32_t ScancodeToHID(uint32_t scancode) {
-    if (scancode >= 256) {
-        return 0;
-    }
-    return ScancodeToHID_table[scancode];
-}
 } // namespace
 
 extern "C" {
@@ -83,7 +59,7 @@ int DummyApp::Init(const int w, const int h, const AppParams &app_params) {
         XCreateColormap(dpy_, RootWindow(dpy_, screen), visual, AllocNone);
     swa.border_pixel = 0;
     swa.event_mask = ExposureMask | StructureNotifyMask | KeyPressMask | KeyReleaseMask |
-                     ButtonPressMask | ButtonReleaseMask | PointerMotionMask;
+                     ButtonPressMask | ButtonReleaseMask | PointerMotionMask | FocusChangeMask;
 
     win_ = XCreateWindow(dpy_, RootWindow(dpy_, screen), 0, 0, w, h, 0, depth,
                          InputOutput, visual,
@@ -104,6 +80,7 @@ int DummyApp::Init(const int w, const int h, const AppParams &app_params) {
         log_ = std::make_unique<LogStdout>();
         viewer_ = std::make_unique<Viewer>(w, h, app_params, log_.get());
         input_manager_ = viewer_->input_manager();
+        XlibInput::Init(this, input_manager_);
     } catch (std::exception &e) {
         fprintf(stderr, "%s", e.what());
         return -1;
@@ -169,78 +146,29 @@ void DummyApp::PollEvents() {
         return;
     }
 
-    static float last_p1_pos[2] = {0, 0};
     static int last_window_size[2] = {0, 0};
 
     XEvent xev;
     while (XCheckWindowEvent(dpy_, win_,
                              (ExposureMask | StructureNotifyMask | KeyPressMask |
                               KeyReleaseMask | ButtonPressMask | ButtonReleaseMask |
-                              PointerMotionMask),
+                              PointerMotionMask | FocusChangeMask),
                              &xev)) {
-        Eng::input_event_t evt;
-
-        if (xev.type == KeyPress) {
-            const uint32_t scan_code = uint32_t(xev.xkey.keycode - KeycodeOffset),
-                           key_code = ScancodeToHID(scan_code);
-
-            evt.type = Eng::eInputEvent::KeyDown;
-            evt.key_code = key_code;
-        } else if (xev.type == KeyRelease) {
-            const uint32_t scan_code = uint32_t(xev.xkey.keycode - KeycodeOffset),
-                           key_code = ScancodeToHID(scan_code);
-
-            evt.type = Eng::eInputEvent::KeyUp;
-            evt.key_code = key_code;
-        } else if (xev.type == ButtonPress &&
-                   (xev.xbutton.button >= Button1 && xev.xbutton.button <= Button5)) {
-            if (xev.xbutton.button == Button1) {
-                evt.type = Eng::eInputEvent::P1Down;
-            } else if (xev.xbutton.button == Button3) {
-                evt.type = Eng::eInputEvent::P2Down;
-            } else if (xev.xbutton.button == Button4 || xev.xbutton.button == Button5) {
-                evt.type = Eng::eInputEvent::MouseWheel;
-                evt.move[0] = (xev.xbutton.button == Button4) ? 1 : -1;
-            }
-            evt.point[0] = float(xev.xbutton.x);
-            evt.point[1] = float(xev.xbutton.y);
-        } else if (xev.type == ButtonRelease &&
-                   (xev.xbutton.button >= Button1 && xev.xbutton.button <= Button5)) {
-            if (xev.xbutton.button == Button1) {
-                evt.type = Eng::eInputEvent::P1Up;
-            } else if (xev.xbutton.button == Button3) {
-                evt.type = Eng::eInputEvent::P2Up;
-            }
-            evt.point[0] = float(xev.xbutton.x);
-            evt.point[1] = float(xev.xbutton.y);
-        } else if (xev.type == MotionNotify) {
-            evt.type = Eng::eInputEvent::P1Move;
-            evt.point[0] = float(xev.xmotion.x);
-            evt.point[1] = float(xev.xmotion.y);
-            evt.move[0] = evt.point[0] - last_p1_pos[0];
-            evt.move[1] = last_p1_pos[1] - evt.point[1];
-
-            last_p1_pos[0] = evt.point[0];
-            last_p1_pos[1] = evt.point[1];
-        } else if (xev.type == ConfigureNotify) {
+        if (xev.type == ConfigureNotify) {
             if (xev.xconfigure.width != last_window_size[0] ||
                 xev.xconfigure.height != last_window_size[1]) {
 
                 Resize(xev.xconfigure.width, xev.xconfigure.height, novsync_);
 
-                evt.type = Eng::eInputEvent::Resize;
-                evt.point[0] = float(xev.xconfigure.width);
-                evt.point[1] = float(xev.xconfigure.height);
+                AddEvent(Eng::eInputEvent::Resize, 0, float(xev.xconfigure.width), float(xev.xconfigure.height), 0, 0);
 
                 last_window_size[0] = xev.xconfigure.width;
                 last_window_size[1] = xev.xconfigure.height;
             }
+            continue;
         }
 
-        if (evt.type != Eng::eInputEvent::None) {
-            evt.time_stamp = Sys::GetTimeUs();
-            input_manager_->AddRawInputEvent(evt);
-        }
+        XlibInput::HandleEvent(xev);
     }
 
     if (XCheckTypedWindowEvent(dpy_, win_, ClientMessage, &xev)) {
@@ -249,5 +177,4 @@ void DummyApp::PollEvents() {
         }
     }
 }
-
 #endif

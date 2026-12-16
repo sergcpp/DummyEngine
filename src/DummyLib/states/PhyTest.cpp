@@ -224,12 +224,12 @@ void PhyTest::UpdateFixed(const uint64_t dt_us) {
     }
 }
 
-bool PhyTest::HandleInput(const Eng::input_event_t &evt, const std::vector<bool> &keys_state) {
+bool PhyTest::HandleInput(const Eng::input_event_t &evt, const Gui::KeyState &keys_state) {
     using namespace Ren;
     using namespace PhyTestInternal;
 
     // pt switch for touch controls
-    if (evt.type == Eng::eInputEvent::P1Down || evt.type == Eng::eInputEvent::P2Down) {
+    if (evt.type == Eng::eInputEvent::MouseButtonDown) {
         if (evt.point[0] > float(ren_ctx_->w()) * 0.9f && evt.point[1] < float(ren_ctx_->h()) * 0.1f) {
             const uint64_t new_time = Sys::GetTimeMs();
             if (new_time - click_time_ < 400) {
@@ -249,40 +249,42 @@ bool PhyTest::HandleInput(const Eng::input_event_t &evt, const std::vector<bool>
     bool input_processed = true;
 
     switch (evt.type) {
-    case Eng::eInputEvent::P1Down:
-        if (evt.point[0] < (float(ren_ctx_->w()) / 3) && move_pointer_ == 0) {
-            move_pointer_ = 1;
-        } else if (view_pointer_ == 0) {
-            view_pointer_ = 1;
+    case Eng::eInputEvent::MouseButtonDown:
+        if (evt.code == uint32_t(Eng::eMouseButton::Left)) {
+            if (evt.point[0] < (float(ren_ctx_->w()) / 3) && move_pointer_ == 0) {
+                move_pointer_ = 1;
+            } else if (view_pointer_ == 0) {
+                view_pointer_ = 1;
+            }
+        } else if (evt.code == uint32_t(Eng::eMouseButton::Right)) {
+            if (evt.point[0] < (float(ren_ctx_->w()) / 3) && move_pointer_ == 0) {
+                move_pointer_ = 2;
+            } else if (view_pointer_ == 0) {
+                view_pointer_ = 2;
+            }
         }
         break;
-    case Eng::eInputEvent::P2Down:
-        if (evt.point[0] < (float(ren_ctx_->w()) / 3) && move_pointer_ == 0) {
-            move_pointer_ = 2;
-        } else if (view_pointer_ == 0) {
-            view_pointer_ = 2;
+    case Eng::eInputEvent::MouseButtonUp:
+        if (evt.code == uint32_t(Eng::eMouseButton::Left)) {
+            if (move_pointer_ == 1) {
+                move_pointer_ = 0;
+                fwd_touch_speed_ = 0;
+                side_touch_speed_ = 0;
+            } else if (view_pointer_ == 1) {
+                view_pointer_ = 0;
+            }
+        } else if (evt.code == uint32_t(Eng::eMouseButton::Right)) {
+            if (move_pointer_ == 2) {
+                move_pointer_ = 0;
+                fwd_touch_speed_ = 0;
+                side_touch_speed_ = 0;
+            } else if (view_pointer_ == 2) {
+                view_pointer_ = 0;
+            }
         }
         break;
-    case Eng::eInputEvent::P1Up:
-        if (move_pointer_ == 1) {
-            move_pointer_ = 0;
-            fwd_touch_speed_ = 0;
-            side_touch_speed_ = 0;
-        } else if (view_pointer_ == 1) {
-            view_pointer_ = 0;
-        }
-        break;
-    case Eng::eInputEvent::P2Up:
-        if (move_pointer_ == 2) {
-            move_pointer_ = 0;
-            fwd_touch_speed_ = 0;
-            side_touch_speed_ = 0;
-        } else if (view_pointer_ == 2) {
-            view_pointer_ = 0;
-        }
-        break;
-    case Eng::eInputEvent::P1Move:
-        if (move_pointer_ == 1) {
+    case Eng::eInputEvent::MouseMove:
+        if (move_pointer_ == 1 || move_pointer_ == 2) {
             side_touch_speed_ += evt.move[0] * 0.002f;
             side_touch_speed_ = std::max(std::min(side_touch_speed_, max_fwd_speed_), -max_fwd_speed_);
 
@@ -301,15 +303,6 @@ bool PhyTest::HandleInput(const Eng::input_event_t &evt, const std::vector<bool>
             view_dir_ = rot_m3 * view_dir_;
 
             invalidate_view_ = true;
-        }
-        break;
-    case Eng::eInputEvent::P2Move:
-        if (move_pointer_ == 2) {
-            side_touch_speed_ += evt.move[0] * 0.002f;
-            side_touch_speed_ = std::max(std::min(side_touch_speed_, max_fwd_speed_), -max_fwd_speed_);
-
-            fwd_touch_speed_ += evt.move[1] * 0.002f;
-            fwd_touch_speed_ = std::max(std::min(fwd_touch_speed_, max_fwd_speed_), -max_fwd_speed_);
         } else if (view_pointer_ == 2) {
             auto up = Vec3f{0, 1, 0};
             Vec3f side = Normalize(Cross(view_dir_, up));
@@ -326,30 +319,30 @@ bool PhyTest::HandleInput(const Eng::input_event_t &evt, const std::vector<bool>
         }
         break;
     case Eng::eInputEvent::KeyDown: {
-        if (evt.key_code == Eng::eKey::Up ||
-            (evt.key_code == Eng::eKey::W && (!cmdline_ui_->enabled || view_pointer_))) {
+        if (evt.code == Eng::eKey::Up ||
+            (evt.code == Eng::eKey::W && (!cmdline_ui_->enabled || view_pointer_))) {
             fwd_press_speed_ = max_fwd_speed_;
-        } else if (evt.key_code == Eng::eKey::Down ||
-                   (evt.key_code == Eng::eKey::S && (!cmdline_ui_->enabled || view_pointer_))) {
+        } else if (evt.code == Eng::eKey::Down ||
+                   (evt.code == Eng::eKey::S && (!cmdline_ui_->enabled || view_pointer_))) {
             fwd_press_speed_ = -max_fwd_speed_;
-        } else if (evt.key_code == Eng::eKey::Left ||
-                   (evt.key_code == Eng::eKey::A && (!cmdline_ui_->enabled || view_pointer_))) {
+        } else if (evt.code == Eng::eKey::Left ||
+                   (evt.code == Eng::eKey::A && (!cmdline_ui_->enabled || view_pointer_))) {
             side_press_speed_ = -max_fwd_speed_;
-        } else if (evt.key_code == Eng::eKey::Right ||
-                   (evt.key_code == Eng::eKey::D && (!cmdline_ui_->enabled || view_pointer_))) {
+        } else if (evt.code == Eng::eKey::Right ||
+                   (evt.code == Eng::eKey::D && (!cmdline_ui_->enabled || view_pointer_))) {
             side_press_speed_ = max_fwd_speed_;
-        } else if (evt.key_code == Eng::eKey::Space) {
+        } else if (evt.code == Eng::eKey::Space) {
         } else {
             input_processed = false;
         }
     } break;
     case Eng::eInputEvent::KeyUp: {
         if (!cmdline_ui_->enabled || view_pointer_) {
-            if (evt.key_code == Eng::eKey::Up || evt.key_code == Eng::eKey::W || evt.key_code == Eng::eKey::Down ||
-                evt.key_code == Eng::eKey::S) {
+            if (evt.code == Eng::eKey::Up || evt.code == Eng::eKey::W || evt.code == Eng::eKey::Down ||
+                evt.code == Eng::eKey::S) {
                 fwd_press_speed_ = 0;
-            } else if (evt.key_code == Eng::eKey::Left || evt.key_code == Eng::eKey::A ||
-                       evt.key_code == Eng::eKey::Right || evt.key_code == Eng::eKey::D) {
+            } else if (evt.code == Eng::eKey::Left || evt.code == Eng::eKey::A ||
+                       evt.code == Eng::eKey::Right || evt.code == Eng::eKey::D) {
                 side_press_speed_ = 0;
             } else {
                 input_processed = false;

@@ -135,6 +135,19 @@ Ray::eGPUResState to_ray_state(const Ren::eResState state) {
 BaseState::BaseState(Viewer *viewer) : viewer_(viewer) {
     using namespace BaseStateInternal;
 
+    // Gamepad bindings live here; keyboard movement stays event-driven in the
+    // camera controllers (WASD is gated on a held mouse button there).
+    // XInput thumbstick Y is positive-up (MS docs: negative = down/left).
+    // Move scales are +1; look scales are -1 because the stick-look rotation
+    // expressions mirror the grab-world mouse look (drag right -> look left),
+    // while gamepad look must be FPS-style (stick right -> look right)
+    actions_.BindGamepadAxis(Eng::eActionId::MoveForward, uint32_t(Eng::eGamepadAxis::LeftStickY), 1.0f);
+    actions_.BindGamepadAxis(Eng::eActionId::MoveRight, uint32_t(Eng::eGamepadAxis::LeftStickX), 1.0f);
+    actions_.BindGamepadAxis(Eng::eActionId::LookX, uint32_t(Eng::eGamepadAxis::RightStickX), -1.0f);
+    actions_.BindGamepadAxis(Eng::eActionId::LookY, uint32_t(Eng::eGamepadAxis::RightStickY), -1.0f);
+    actions_.BindKey(Eng::eActionId::ToggleCmdline, Eng::eKey::Grave);
+    actions_.BindKey(Eng::eActionId::Quit, Eng::eKey::Escape);
+
     cmdline_ui_ = viewer->cmdline_ui();
 
     ren_ctx_ = viewer->ren_ctx();
@@ -869,6 +882,15 @@ void BaseState::Enter() {
         return true;
     });
 
+    cmdline_ui_->RegisterCommand("gamepad_dump", [this](Ren::Span<const Eng::CmdlineUI::ArgData> args) -> bool {
+        (void)args;
+        Eng::GamepadManager *gpad = viewer_->gamepad_manager();
+        const bool on = !gpad->dump_enabled();
+        gpad->SetDump(on);
+        log_->Info("Gamepad dump %s", on ? "enabled" : "disabled");
+        return true;
+    });
+
     // Initialize first draw list
     UpdateFrame(0);
 }
@@ -1405,38 +1427,26 @@ void BaseState::UpdateFixed(const uint64_t dt_us) {
     }
 }
 
-bool BaseState::HandleInput(const Eng::input_event_t &evt, const std::vector<bool> &keys_state) {
+bool BaseState::HandleInput(const Eng::input_event_t &evt, const Gui::KeyState &keys_state) {
     using namespace Ren;
     using namespace BaseStateInternal;
 
+    actions_.OnEvent(evt);
+    actions_.Update();
+
     const bool handled = ui_root_->HandleInput(evt, keys_state);
     if (handled) {
+        actions_.EndFrame();
         return true;
     }
 
-    switch (evt.type) {
-    case Eng::eInputEvent::P1Down:
-    case Eng::eInputEvent::P2Down:
-    case Eng::eInputEvent::P1Up:
-    case Eng::eInputEvent::P2Up:
-    case Eng::eInputEvent::P1Move:
-    case Eng::eInputEvent::P2Move: {
-    } break;
-    case Eng::eInputEvent::KeyDown: {
-        if (evt.key_code == Eng::eKey::Grave) {
-            cmdline_ui_->enabled = !cmdline_ui_->enabled;
-        } else if (evt.key_code == Eng::eKey::Escape) {
-            viewer_->Quit();
-        }
-    } break;
-    case Eng::eInputEvent::KeyUp: {
-    } break;
-    case Eng::eInputEvent::Resize:
-        break;
-    default:
-        break;
+    if (actions_.JustPressed(Eng::eActionId::ToggleCmdline)) {
+        cmdline_ui_->enabled = !cmdline_ui_->enabled;
+    } else if (actions_.JustPressed(Eng::eActionId::Quit)) {
+        viewer_->Quit();
     }
 
+    actions_.EndFrame();
     return false;
 }
 
@@ -1483,7 +1493,7 @@ void BaseState::UpdateFrame(const int list_index) {
         while (fr.time_acc_us >= Eng::UPDATE_DELTA) {
             Eng::input_event_t evt;
             while (input_manager->PollEvent(poll_time_point, evt)) {
-                this->HandleInput(evt, input_manager->keys_state());
+                this->HandleInput(evt, input_manager->keys());
             }
 
             this->UpdateFixed(Eng::UPDATE_DELTA);

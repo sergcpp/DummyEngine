@@ -113,26 +113,33 @@ void Eng::DebugFrameUI::UpdateInfo(const frontend_info_t &frontend_info, const b
     cur_timing_info_.gpu_cpu_time_diff_us = backend_info.gpu_cpu_time_diff_us;
 }
 
-bool Eng::DebugFrameUI::HandleInput(const Gui::input_event_t &ev, const std::vector<bool> &keys_state) {
+bool Eng::DebugFrameUI::HandleInput(const Gui::input_event_t &ev, const Gui::KeyState &keys_state) {
     if (back_info_smooth_.resources_info.empty()) {
         return false;
     }
 
     bool handled = false;
-    if (ev.type == eInputEvent::P1Down || ev.type == eInputEvent::P2Down) {
+    if (ev.type == eInputEvent::MouseButtonDown) {
         if (Check(Gui::Vec2i(ev.point))) {
             p1_down_pos_ = ev.point;
             view_grabbed_ = true;
             handled = true;
+
+            if (ev.code == uint32_t(eMouseButton::Middle)) {
+                const Gui::Vec2f pivot1 = (ToLocal(Gui::Vec2i(ev.point)) - view_offset_) / view_scale_;
+                view_scale_ = 1;
+                const Gui::Vec2f pivot2 = (ToLocal(Gui::Vec2i(ev.point)) - view_offset_) / view_scale_;
+                view_offset_ += (pivot2 - pivot1) * view_scale_;
+            }
         }
-    } else if (ev.type == eInputEvent::P1Up || ev.type == eInputEvent::P2Up) {
-        if (ev.type == eInputEvent::P1Up && Distance(p1_down_pos_, ev.point) < 0.5f) {
+    } else if (ev.type == eInputEvent::MouseButtonUp) {
+        if (ev.code == uint32_t(eMouseButton::Left) && Distance(p1_down_pos_, ev.point) < 0.5f) {
             deferred_select_pos_ = Gui::Vec2i(ev.point);
         }
         p1_down_pos_ = Gui::Vec2f{-1};
         handled = view_grabbed_;
         view_grabbed_ = false;
-    } else if (ev.type == eInputEvent::P1Move) {
+    } else if (ev.type == eInputEvent::MouseMove) {
         if (view_grabbed_) {
             view_offset_ += 2 * ev.move / Gui::Vec2f(dims_px_[1]);
             handled = true;
@@ -144,13 +151,6 @@ bool Eng::DebugFrameUI::HandleInput(const Gui::input_event_t &ev, const std::vec
             const Gui::Vec2f pivot2 = (ToLocal(Gui::Vec2i(ev.point)) - view_offset_) / view_scale_;
             view_offset_ += (pivot2 - pivot1) * view_scale_;
             handled = true;
-        }
-    } else if (ev.type == eInputEvent::MButtonDown) {
-        if (Check(Gui::Vec2i(ev.point))) {
-            const Gui::Vec2f pivot1 = (ToLocal(Gui::Vec2i(ev.point)) - view_offset_) / view_scale_;
-            view_scale_ = 1;
-            const Gui::Vec2f pivot2 = (ToLocal(Gui::Vec2i(ev.point)) - view_offset_) / view_scale_;
-            view_offset_ += (pivot2 - pivot1) * view_scale_;
         }
     }
 

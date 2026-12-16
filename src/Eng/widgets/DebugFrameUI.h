@@ -24,7 +24,7 @@ class DebugFrameUI final : public Gui::BaseElement {
     void UpdateInfo(const frontend_info_t &frontend_info, const backend_info_t &backend_info, const items_info_t &items_info,
                     bool debug_items);
 
-    bool HandleInput(const Gui::input_event_t &ev, const std::vector<bool> &keys_state) override;
+    bool HandleInput(const Gui::input_event_t &ev, const Gui::KeyState &keys_state) override;
 
     void Draw(Gui::Renderer *r) override;
 

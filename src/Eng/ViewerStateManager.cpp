@@ -63,6 +63,6 @@ void Eng::ViewerStateManager::UpdateAnim(uint64_t dt_us) { states_.back()->Updat
 
 void Eng::ViewerStateManager::Draw() { states_.back()->Draw(); }
 
-void Eng::ViewerStateManager::HandleInput(const input_event_t &evt, const std::vector<bool> &keys_state) {
+void Eng::ViewerStateManager::HandleInput(const input_event_t &evt, const Gui::KeyState &keys_state) {
     states_.back()->HandleInput(evt, keys_state);
 }

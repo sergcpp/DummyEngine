@@ -7,6 +7,8 @@
 
 #include <Eng/ViewerBase.h>
 #include <Eng/ViewerState.h>
+#include <Eng/input/Actions.h>
+#include <Eng/input/Gamepad.h>
 #include <Eng/renderer/Renderer.h>
 #include <Eng/scene/SceneData.h>
 #include <Ray/Ray.h>
@@ -55,6 +57,7 @@ class BaseState : public Eng::ViewerState {
   protected:
     Viewer *viewer_;
     Eng::CmdlineUI *cmdline_ui_ = nullptr;
+    Eng::ActionMap actions_;
     Ren::Context *ren_ctx_ = nullptr;
     Snd::Context *snd_ctx_ = nullptr;
     Eng::ILog *log_ = nullptr;
@@ -191,5 +194,5 @@ class BaseState : public Eng::ViewerState {
     void UpdateFixed(uint64_t dt_us) override;
     void UpdateAnim(uint64_t dt_us) override;
 
-    bool HandleInput(const Eng::input_event_t &evt, const std::vector<bool> &keys_state) override;
+    bool HandleInput(const Eng::input_event_t &evt, const Gui::KeyState &keys_state) override;
 };

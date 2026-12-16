@@ -7,6 +7,7 @@
 #include <sstream>
 
 #include <Eng/ViewerStateManager.h>
+#include <Eng/input/Gamepad.h>
 #include <Eng/renderer/Renderer.h>
 #include <Eng/scene/SceneManager.h>
 #include <Eng/utils/Random.h>
@@ -93,19 +94,6 @@ Viewer::Viewer(const int w, const int h, const AppParams &_app_params, ILog *log
                                                     ui_root_.get(), font_storage_->FindFont("main_font"),
                                                     font_storage_->FindFont("large_font"));
 
-#if defined(__ANDROID__)
-    auto input_manager = GetComponent<InputManager>(INPUT_MANAGER_KEY);
-    const Ren::Context *p_ctx = ren_ctx.get();
-    input_manager->SetConverter(EvP1Move, [p_ctx](InputManager::Event &evt) {
-        evt.move.dx *= 300.0f / p_ctx->w();
-        evt.move.dy *= 300.0f / p_ctx->w();
-    });
-    input_manager->SetConverter(EvP2Move, [p_ctx](InputManager::Event &evt) {
-        evt.move.dx *= 300.0f / p_ctx->w();
-        evt.move.dy *= 300.0f / p_ctx->w();
-    });
-#endif
-
     dictionary_ = std::make_unique<Dictionary>();
 
     state_manager_->Push(std::make_unique<LoadingState>(this));
@@ -116,6 +104,9 @@ Viewer::~Viewer() { state_manager_ = {}; }
 Ray::ILog *Viewer::ray_log() { return log_; }
 
 void Viewer::Frame() {
+    // Gamepads are polled-state devices: diff + synthesize events on the producer thread
+    gamepad_manager_->Poll(Sys::GetTimeUs());
+
     Ren::ApiContext &api = ren_ctx()->api();
 
 #if defined(REN_VK_BACKEND)

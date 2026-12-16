@@ -77,7 +77,7 @@ class WordPuzzleUI : public Gui::BaseElement {
 
     void Resize() override;
 
-    bool HandleInput(const Gui::input_event_t &ev, const std::vector<bool> &keys_state) override;
+    bool HandleInput(const Gui::input_event_t &ev, const Gui::KeyState &keys_state) override;
 
     void Draw(Gui::Renderer *r) override;
 

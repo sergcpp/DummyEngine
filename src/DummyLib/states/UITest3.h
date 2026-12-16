@@ -79,5 +79,5 @@ class UITest3 final : public BaseState {
     void Enter() override;
     void Exit() override;
 
-    bool HandleInput(const Eng::input_event_t &evt, const std::vector<bool> &keys_state) override;
+    bool HandleInput(const Eng::input_event_t &evt, const Gui::KeyState &keys_state) override;
 };
