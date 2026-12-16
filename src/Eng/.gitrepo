@@ -5,8 +5,8 @@
 ;
 [subrepo]
 	remote = Eng
-	branch = fixes_13_12
-	commit = bbd9d3a7739e73c99f9eb021c05b9ca2265c0b81
+	branch = gamepad_input
+	commit = 7b46ffe4d91406340f54e2d18904bdbf0e097112
 	method = merge
 	cmdver = 0.4.9
-	parent = c35adcf8fccb0dab9484bbed0e66240211c90fa2
+	parent = d5784ebef6fc6e45ff30bb361fa7fd9590935115
