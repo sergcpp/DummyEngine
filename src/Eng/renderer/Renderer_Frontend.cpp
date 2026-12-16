@@ -20,9 +20,6 @@ bool bbox_test(const float p[3], const float bbox_min[3], const float bbox_max[3
            p[2] < bbox_max[2];
 }
 
-static const uint32_t bbox_indices[] = {0, 1, 2, 2, 1, 3, 0, 4, 5, 0, 5, 1, 0, 2, 4, 4, 2, 6,
-                                        2, 3, 6, 6, 3, 7, 3, 1, 5, 3, 5, 7, 4, 6, 5, 5, 6, 7};
-
 template <typename T> void RadixSort_LSB_Step(const unsigned shift, const T *begin, const T *end, T *begin1) {
     size_t count[0x100] = {};
     for (const T *p = begin; p != end; p++) {
@@ -2058,6 +2055,36 @@ void Eng::Renderer::GatherDrawables(const SceneData &scene, const Ren::Camera &c
     __itt_task_end(__g_itt_domain);
 }
 
+// MOC-style occlusion query for a world-space bounding box: projected NDC rectangle
+// plus nearest depth (TestRect). Boxes straddling the camera plane can project to the
+// whole screen, so they fall back to a full-screen rect at near depth.
+static bool SwCullTestBbox(SWcull_ctx *ctx, const Ren::Mat4f &clip_from_world, const float bbox[8][3]) {
+    float p_min[2] = {FLT_MAX, FLT_MAX};
+    float p_max[3] = {-FLT_MAX, -FLT_MAX, 0.0f};
+    float w_min = FLT_MAX;
+
+    for (int k = 0; k < 8; k++) {
+        const Ren::Vec3f v{bbox[k][0], bbox[k][1], bbox[k][2]};
+        const Ren::Vec4f p = clip_from_world * Ren::Vec4f{v, 1.0f};
+        if (p[3] <= 0.0f) {
+            p_min[0] = -1.0f;
+            p_min[1] = -1.0f;
+            p_max[0] = 1.0f;
+            p_max[1] = 1.0f;
+            w_min = ctx->near_clip;
+            break;
+        }
+        const Ren::Vec2f ndc = Ren::Vec2f{p[0] / p[3], p[1] / p[3]};
+        p_min[0] = Ren::Min(p_min[0], ndc[0]);
+        p_min[1] = Ren::Min(p_min[1], ndc[1]);
+        p_max[0] = Ren::Max(p_max[0], ndc[0]);
+        p_max[1] = Ren::Max(p_max[1], ndc[1]);
+        w_min = Ren::Min(w_min, p[3]);
+    }
+
+    return swCullCtxTestRect(ctx, p_min, p_max, w_min) != 0;
+}
+
 void Eng::Renderer::GatherObjectsForZSlice_Job(const Ren::Frustum &frustum, const SceneData &scene,
                                                const Ren::Vec3f &cam_pos, const Ren::Mat4f &clip_from_identity,
                                                const uint64_t comp_mask, SWcull_ctx *cull_ctx, const uint8_t visit_mask,
@@ -2095,26 +2122,8 @@ void Eng::Renderer::GatherObjectsForZSlice_Job(const Ren::Frustum &frustum, cons
         }
 
         if (cull_ctx && cam_visibility != eVisResult::Invisible) {
-            // do not question visibility of the node in which we are inside
-            if (cam_pos[0] < n->bbox_min[0] - 0.5f || cam_pos[1] < n->bbox_min[1] - 0.5f ||
-                cam_pos[2] < n->bbox_min[2] - 0.5f || cam_pos[0] > n->bbox_max[0] + 0.5f ||
-                cam_pos[1] > n->bbox_max[1] + 0.5f || cam_pos[2] > n->bbox_max[2] + 0.5f) {
-                SWcull_surf surf;
-
-                surf.type = SW_OCCLUDEE;
-                surf.prim_type = SW_TRIANGLES;
-                surf.index_type = SW_UNSIGNED_INT;
-                surf.attribs = &bbox_points[0][0];
-                surf.indices = &bbox_indices[0];
-                surf.stride = 3 * sizeof(float);
-                surf.count = 36;
-                surf.xform = ValuePtr(clip_from_identity);
-
-                swCullCtxSubmitCullSurfs(cull_ctx, &surf, 1);
-
-                if (surf.visible == 0) {
-                    cam_visibility = eVisResult::Invisible;
-                }
+            if (!SwCullTestBbox(cull_ctx, clip_from_identity, bbox_points)) {
+                cam_visibility = eVisResult::Invisible;
             }
         }
 
@@ -2144,26 +2153,8 @@ void Eng::Renderer::GatherObjectsForZSlice_Job(const Ren::Frustum &frustum, cons
                 }
 
                 if (cull_ctx && cam_visibility != eVisResult::Invisible) {
-                    // do not question visibility of the object in which we are inside
-                    if (cam_pos[0] < tr.bbox_min_ws[0] - 0.5f || cam_pos[1] < tr.bbox_min_ws[1] - 0.5f ||
-                        cam_pos[2] < tr.bbox_min_ws[2] - 0.5f || cam_pos[0] > tr.bbox_max_ws[0] + 0.5f ||
-                        cam_pos[1] > tr.bbox_max_ws[1] + 0.5f || cam_pos[2] > tr.bbox_max_ws[2] + 0.5f) {
-                        SWcull_surf surf;
-
-                        surf.type = SW_OCCLUDEE;
-                        surf.prim_type = SW_TRIANGLES;
-                        surf.index_type = SW_UNSIGNED_INT;
-                        surf.attribs = &_bbox_points[0][0];
-                        surf.indices = &bbox_indices[0];
-                        surf.stride = 3 * sizeof(float);
-                        surf.count = 36;
-                        surf.xform = ValuePtr(clip_from_identity);
-
-                        swCullCtxSubmitCullSurfs(cull_ctx, &surf, 1);
-
-                        if (surf.visible == 0) {
-                            cam_visibility = eVisResult::Invisible;
-                        }
+                    if (!SwCullTestBbox(cull_ctx, clip_from_identity, _bbox_points)) {
+                        cam_visibility = eVisResult::Invisible;
                     }
                 }
 
