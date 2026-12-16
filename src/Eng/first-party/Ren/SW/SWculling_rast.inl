@@ -656,7 +656,7 @@ SWint NAME(_swProcessTrianglesIndexed)(SWcull_ctx *ctx, const void *attribs,
                         break;
                     case Near:
                         plane_dp[i] = _mmXXX_sub_ps(vW[i].vec,
-                                                    _mmXXX_set1_ps(0.0f) /* near_dist */);
+                                                    _mmXXX_set1_ps(ctx->near_clip));
                         break;
                     }
                 }
