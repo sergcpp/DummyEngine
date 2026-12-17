@@ -13,7 +13,7 @@
 
 namespace FgBuilderInternal {
 extern const bool EnableResourceAliasing = true;
-extern const bool EnableNodesReordering = false;
+extern const bool EnableNodesReordering = true;
 
 void insert_sorted(Ren::SmallVectorImpl<int16_t> &vec, const int16_t val) {
     const auto it = std::lower_bound(std::begin(vec), std::end(vec), val);
@@ -762,18 +762,6 @@ void Eng::FgBuilder::FindPreviousReadInNodes(const FgResource &res, Ren::SmallVe
     }
 }
 
-bool Eng::FgBuilder::DependsOn_r(const int16_t dst_node, const int16_t src_node) {
-    if (dst_node == src_node) {
-        return true;
-    }
-    for (const int16_t dep : nodes_[dst_node]->depends_on_nodes_) {
-        if (DependsOn_r(dep, src_node)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 void Eng::FgBuilder::TraverseNodeDependencies_r(FgNode *node, const int recursion_depth,
                                                 std::vector<FgNode *> &out_node_stack) {
     using namespace FgBuilderInternal;
@@ -1372,77 +1360,7 @@ void Eng::FgBuilder::Compile(Ren::Span<const std::variant<FgBufRWHandle, FgImgRW
                                end(reordered_nodes_));
 
         if (FgBuilderInternal::EnableNodesReordering && !reordered_nodes_.empty()) {
-            std::vector<FgNode *> scheduled_nodes;
-            scheduled_nodes.reserve(reordered_nodes_.size());
-
-            // schedule the first node
-            scheduled_nodes.push_back(reordered_nodes_.front());
-            reordered_nodes_.erase(reordered_nodes_.begin());
-
-            while (!reordered_nodes_.empty()) {
-                int best_ovelap_score = -1;
-                int best_candidate = 0;
-
-                for (int i = 0; i < int(reordered_nodes_.size()); ++i) {
-                    int overlap_score = 0;
-
-                    for (int j = int(scheduled_nodes.size()) - 1; j >= 0; --j) {
-                        if (DependsOn_r(reordered_nodes_[i]->index_, scheduled_nodes[j]->index_)) {
-                            break;
-                        }
-                        ++overlap_score;
-                    }
-
-                    if (overlap_score <= best_ovelap_score) {
-                        continue;
-                    }
-
-                    bool possible_candidate = true;
-                    for (int j = 0; j < i; ++j) {
-                        if (DependsOn_r(reordered_nodes_[i]->index_, reordered_nodes_[j]->index_)) {
-                            possible_candidate = false;
-                            break;
-                        }
-                    }
-
-                    for (int j = 0; j < int(reordered_nodes_.size()) && possible_candidate; ++j) {
-                        if (j == i) {
-                            continue;
-                        }
-                        for (const auto &output : reordered_nodes_[i]->output_) {
-                            for (const auto &input : reordered_nodes_[j]->input_) {
-                                if (output.type == input.type &&
-                                    output.opaque_handle.index == input.opaque_handle.index) {
-                                    if (input.type == eFgResType::Buffer) {
-                                        if (output.opaque_handle.generation >= input.opaque_handle.generation) {
-                                            possible_candidate = false;
-                                            break;
-                                        }
-                                    } else {
-                                        if (output.opaque_handle.generation >= input.opaque_handle.generation) {
-                                            possible_candidate = false;
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-                            if (!possible_candidate) {
-                                break;
-                            }
-                        }
-                    }
-
-                    if (possible_candidate) {
-                        best_ovelap_score = overlap_score;
-                        best_candidate = i;
-                    }
-                }
-
-                scheduled_nodes.push_back(reordered_nodes_[best_candidate]);
-                reordered_nodes_.erase(reordered_nodes_.begin() + best_candidate);
-            }
-
-            reordered_nodes_ = std::move(scheduled_nodes);
+            LevelizeNodes();
         }
     } else {
         // Use all nodes as is
@@ -1678,6 +1596,82 @@ void Eng::FgBuilder::Execute() {
     initial_interval.query_end = ctx_.WriteTimestamp(false);
 }
 
+void Eng::FgBuilder::ComputeNodeLevels(std::vector<int> &levels) const {
+    const int n = int(reordered_nodes_.size());
+    levels.assign(n, 0);
+    if (!n) {
+        return;
+    }
+
+    std::vector<int16_t> pos_by_index(nodes_.size());
+    for (int i = 0; i < n; ++i) {
+        pos_by_index[reordered_nodes_[i]->index_] = int16_t(i);
+    }
+
+    // Conflicting desired states (or either RW) on consecutive same-resource accesses force a
+    // batch boundary; transitivity makes consecutive pairs suffice (edges are forward-only).
+    std::vector<Ren::SmallVector<int16_t, 4>> state_preds(n);
+    auto scan = [&](eFgResType type, uint16_t index) {
+        int16_t prev = -1;
+        Ren::eResState prev_state = Ren::eResState::Undefined;
+        for (int i = 0; i < n; ++i) {
+            const FgNode *node = reordered_nodes_[i];
+            for (int li = 0; li < 2; ++li) {
+                const Ren::SmallVector<FgResource, 16> &list = li ? node->output_ : node->input_;
+                for (const FgResource &res : list) {
+                    if (res.type != type || res.opaque_handle.index != index) {
+                        continue;
+                    }
+                    if (prev != -1 && i != prev &&
+                        (prev_state != res.desired_state || IsRWState(prev_state) ||
+                         IsRWState(res.desired_state))) {
+                        state_preds[i].push_back(prev);
+                    }
+                    if (i != prev) {
+                        prev = int16_t(i);
+                    }
+                    prev_state = res.desired_state;
+                }
+            }
+        }
+    };
+    for (auto it = std::begin(name_to_buffer_); it != std::end(name_to_buffer_); ++it) {
+        scan(eFgResType::Buffer, it->val);
+    }
+    for (auto it = std::begin(name_to_image_); it != std::end(name_to_image_); ++it) {
+        scan(eFgResType::Image, it->val);
+    }
+
+    for (int i = 0; i < n; ++i) {
+        const FgNode *node = reordered_nodes_[i];
+        int lv = 0;
+        for (const int16_t p : state_preds[i]) {
+            lv = std::max(lv, levels[p] + 1);
+        }
+        for (const int16_t d : node->depends_on_nodes_) {
+            lv = std::max(lv, levels[pos_by_index[d]] + 1);
+        }
+        levels[i] = lv;
+    }
+}
+
+void Eng::FgBuilder::LevelizeNodes() {
+    const int n = int(reordered_nodes_.size());
+    std::vector<int> levels;
+    ComputeNodeLevels(levels);
+
+    std::vector<int16_t> pos_by_index(nodes_.size());
+    for (int i = 0; i < n; ++i) {
+        pos_by_index[reordered_nodes_[i]->index_] = int16_t(i);
+    }
+
+    // Stable sort by level, topological order as tie-break: still topologically valid (all
+    // constraint edges are level-increasing); only harmless same-state read-read flips move.
+    std::stable_sort(begin(reordered_nodes_), end(reordered_nodes_), [&](FgNode *a, FgNode *b) {
+        return levels[pos_by_index[a->index_]] < levels[pos_by_index[b->index_]];
+    });
+}
+
 void Eng::FgBuilder::ComputeBatches() {
     batch_starts_.clear();
     const int n = int(reordered_nodes_.size());
@@ -1690,6 +1684,31 @@ void Eng::FgBuilder::ComputeBatches() {
         batch_starts_.resize(n);
         for (int i = 0; i < n; ++i) {
             batch_starts_[i] = i;
+        }
+        return;
+    }
+
+    if (FgBuilderInternal::EnableNodesReordering) {
+        // Levelized order: batches = level boundaries + alias-edge splits within a level;
+        // same-level nodes carry no dep/state-conflict edges (those force level differences).
+        std::vector<int> levels;
+        ComputeNodeLevels(levels);
+        batch_starts_.push_back(0);
+        int block_start = 0;
+        for (int i = 1; i < n; ++i) {
+            if (levels[i] != levels[i - 1]) {
+                batch_starts_.push_back(i);
+                block_start = i;
+                continue;
+            }
+            for (int o = block_start; o < i; ++o) {
+                const Ren::SmallVectorImpl<int16_t> &succ = alias_order_edges_[o];
+                if (std::binary_search(std::begin(succ), std::end(succ), int16_t(i))) {
+                    batch_starts_.push_back(i);
+                    block_start = i;
+                    break;
+                }
+            }
         }
         return;
     }

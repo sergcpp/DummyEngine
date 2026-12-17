@@ -189,6 +189,8 @@ class FgBuilder : public FgContext {
     PrimDraw &prim_draw_; // used to clear rendertargets
 
     void ComputeBatches();
+    void LevelizeNodes();
+    void ComputeNodeLevels(std::vector<int> &levels) const;
     void HandleResourceTransition(const FgResource &res, Ren::SmallVectorImpl<Ren::TransitionInfo> &res_transitions,
                                   Ren::Bitmask<Ren::eStage> &src_stages, Ren::Bitmask<Ren::eStage> &dst_stages);
     void CheckResourceStates(FgNode &node);
@@ -208,7 +210,6 @@ class FgBuilder : public FgContext {
         return FgImgRWHandle{*index, images_.GetGeneration(*index)};
     }
 
-    bool DependsOn_r(int16_t dst_node, int16_t src_node);
     int16_t FindPreviousWrittenInNode(const FgResource &res);
     int16_t FindPreviousWrittenInNode(FgBufRWHandle res);
     int16_t FindPreviousWrittenInNode(FgImgRWHandle res);
