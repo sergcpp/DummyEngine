@@ -671,6 +671,10 @@ void Eng::FgBuilder::Reset() {
 
     framebuffers_->Clear(ctx_);
 
+    alias_order_edges_.clear();
+    batch_starts_.clear();
+    mem_heaps_alloc_ = false;
+
     ReleaseMemHeaps();
 }
 
@@ -1443,7 +1447,18 @@ void Eng::FgBuilder::Compile(Ren::Span<const std::variant<FgBufRWHandle, FgImgRW
     } else {
         // Use all nodes as is
         reordered_nodes_.assign(begin(nodes_), end(nodes_));
+
+        // No culling here, but batching still needs dependency info (blit paths compile with
+        // no backbuffer sources).
+        std::vector<FgNode *> dep_stack;
+        for (FgNode *node : reordered_nodes_) {
+            if (!node->visited_) {
+                TraverseNodeDependencies_r(node, 0, dep_stack);
+            }
+        }
     }
+
+    alias_order_edges_.assign(reordered_nodes_.size(), Ren::SmallVector<int16_t, 4>{});
 
     PrepareAllocResources();
     PrepareResourceLifetimes();
@@ -1458,6 +1473,7 @@ void Eng::FgBuilder::Compile(Ren::Span<const std::variant<FgBufRWHandle, FgImgRW
     if (ctx_.capabilities.memory_heaps) {
         // Memory-level aliasing
         const bool success = AllocateNeededResources_MemHeaps();
+        mem_heaps_alloc_ = success;
         if (success) {
             build_resource_chains();
             ClearResources_MemHeaps();
@@ -1472,6 +1488,11 @@ void Eng::FgBuilder::Compile(Ren::Span<const std::variant<FgBufRWHandle, FgImgRW
         AllocateNeededResources_Simple();
         build_resource_chains();
         ClearResources_Simple();
+    }
+
+    ComputeBatches();
+    if (ctx_.validation_level() > 0) {
+        ctx_.log()->Info("FgBuilder: %d nodes -> %d batches", int(reordered_nodes_.size()), int(batch_starts_.size()));
     }
 
     if (ctx_.validation_level() == 0) {
@@ -1600,29 +1621,53 @@ void Eng::FgBuilder::Execute() {
 
     const bool DetailedTimestamps = (ctx_.validation_level() > 0);
 
-    for (FgNode *cur_node : reordered_nodes_) {
-        OPTICK_GPU_EVENT("Execute Node");
-        OPTICK_TAG("Node Name", cur_node->name().data());
+    for (size_t b = 0; b < batch_starts_.size(); ++b) {
+        const int run_beg = batch_starts_[b];
+        const int run_end = (b + 1 < batch_starts_.size()) ? batch_starts_[b + 1] : int(reordered_nodes_.size());
 
-#if !defined(NDEBUG) && defined(REN_GL_BACKEND)
-        Ren::ResetGLState();
-#endif
-
-        Ren::DebugMarker _(ctx_.api(), ctx_.current_cmd_buf(), cur_node->name());
-
-        // Start timestamp
-        node_timing_t &node_interval = node_timings_[ctx_.backend_frame()].emplace_back();
-        node_interval.name = cur_node->name();
-        if (DetailedTimestamps) {
-            node_interval.query_beg = ctx_.WriteTimestamp(true);
+        // One merged barrier per run, submitted before its first node; runs never contain two
+        // nodes linked by an alias-ordering edge, so no intra-run ordering is needed.
+        OPTICK_GPU_EVENT("InsertResourceTransitions");
+        {
+            Ren::SmallVector<Ren::TransitionInfo, 32> res_transitions;
+            Ren::Bitmask<Ren::eStage> src_stages, dst_stages;
+            for (int i = run_beg; i < run_end; ++i) {
+                const FgNode &node = *reordered_nodes_[i];
+                for (const FgResource &res : node.input_) {
+                    HandleResourceTransition(res, res_transitions, src_stages, dst_stages);
+                }
+                for (const FgResource &res : node.output_) {
+                    HandleResourceTransition(res, res_transitions, src_stages, dst_stages);
+                }
+            }
+            TransitionResourceStates(ctx_.api(), ctx_.storages(), ctx_.current_cmd_buf(), src_stages, dst_stages,
+                                     res_transitions);
         }
 
-        InsertResourceTransitions(*cur_node);
-        cur_node->Execute(*this);
+        for (int i = run_beg; i < run_end; ++i) {
+            FgNode *cur_node = reordered_nodes_[i];
+            OPTICK_GPU_EVENT("Execute Node");
+            OPTICK_TAG("Node Name", cur_node->name().data());
 
-        // End timestamp
-        if (DetailedTimestamps) {
-            node_interval.query_end = ctx_.WriteTimestamp(false);
+#if !defined(NDEBUG) && defined(REN_GL_BACKEND)
+            Ren::ResetGLState();
+#endif
+
+            Ren::DebugMarker _(ctx_.api(), ctx_.current_cmd_buf(), cur_node->name());
+
+            // Start timestamp
+            node_timing_t &node_interval = node_timings_[ctx_.backend_frame()].emplace_back();
+            node_interval.name = cur_node->name();
+            if (DetailedTimestamps) {
+                node_interval.query_beg = ctx_.WriteTimestamp(true);
+            }
+
+            cur_node->Execute(*this);
+
+            // End timestamp
+            if (DetailedTimestamps) {
+                node_interval.query_end = ctx_.WriteTimestamp(false);
+            }
         }
     }
 
@@ -1633,22 +1678,102 @@ void Eng::FgBuilder::Execute() {
     initial_interval.query_end = ctx_.WriteTimestamp(false);
 }
 
-void Eng::FgBuilder::InsertResourceTransitions(FgNode &node) {
-    OPTICK_GPU_EVENT("InsertResourceTransitions");
-
-    Ren::SmallVector<Ren::TransitionInfo, 32> res_transitions;
-    Ren::Bitmask<Ren::eStage> src_stages, dst_stages;
-
-    for (const FgResource &res : node.input_) {
-        HandleResourceTransition(res, res_transitions, src_stages, dst_stages);
+void Eng::FgBuilder::ComputeBatches() {
+    batch_starts_.clear();
+    const int n = int(reordered_nodes_.size());
+    if (!n) {
+        return;
+    }
+    if (!mem_heaps_alloc_) {
+        // Simple path (GL / heap-alloc fallback): keep per-node barriers — alias members share
+        // one physical resource there and no ordering edges are recorded for them.
+        batch_starts_.resize(n);
+        for (int i = 0; i < n; ++i) {
+            batch_starts_[i] = i;
+        }
+        return;
     }
 
-    for (const FgResource &res : node.output_) {
-        HandleResourceTransition(res, res_transitions, src_stages, dst_stages);
+    // Dependencies are nodes_ indices; execution runs over reordered_nodes_ positions.
+    std::vector<int16_t> pos_by_index(nodes_.size());
+    for (int i = 0; i < n; ++i) {
+        pos_by_index[reordered_nodes_[i]->index_] = int16_t(i);
     }
 
-    TransitionResourceStates(ctx_.api(), ctx_.storages(), ctx_.current_cmd_buf(), src_stages, dst_stages,
-                             res_transitions);
+    batch_starts_.push_back(0);
+    int run_start = 0;
+    // Merged barriers apply same-image transitions sequentially and resource_state ends at the
+    // last target, so conflicting desired states in one run need splitting. First-seen wins.
+    std::vector<std::pair<uint64_t, Ren::eResState>> run_res;
+    const auto res_key = [](const FgResource &res) {
+        return (uint64_t(uint32_t(res.type)) << 32) | uint64_t(res.opaque_handle.index);
+    };
+    const auto register_res = [&run_res, &res_key](const FgNode *node) {
+        const Ren::SmallVector<FgResource, 16> *lists[] = {&node->input_, &node->output_};
+        for (const Ren::SmallVector<FgResource, 16> *list : lists) {
+            for (const FgResource &res : *list) {
+                const uint64_t key = res_key(res);
+                bool found = false;
+                for (const auto &[k, st] : run_res) {
+                    if (k == key) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    run_res.push_back({key, res.desired_state});
+                }
+            }
+        }
+    };
+    register_res(reordered_nodes_[0]);
+    for (int i = 1; i < n; ++i) {
+        const FgNode *cur = reordered_nodes_[i];
+        bool joins = true;
+        for (const int16_t dep : cur->depends_on_nodes_) {
+            if (pos_by_index[dep] >= run_start) {
+                joins = false; // backward dependency inside the current run
+                break;
+            }
+        }
+        if (joins) {
+            for (int o = run_start; o < i; ++o) {
+                const Ren::SmallVectorImpl<int16_t> &succ = alias_order_edges_[o];
+                if (std::binary_search(std::begin(succ), std::end(succ), int16_t(i))) {
+                    joins = false; // memory-alias conflict inside the current run
+                    break;
+                }
+            }
+        }
+        if (joins) {
+            const Ren::SmallVector<FgResource, 16> *lists[] = {&cur->input_, &cur->output_};
+            for (const Ren::SmallVector<FgResource, 16> *list : lists) {
+                for (const FgResource &res : *list) {
+                    const uint64_t key = res_key(res);
+                    for (const auto &[k, st] : run_res) {
+                        if (k == key) {
+                            if (st != res.desired_state || IsRWState(st) || IsRWState(res.desired_state)) {
+                                joins = false;
+                            }
+                            break;
+                        }
+                    }
+                    if (!joins) {
+                        break;
+                    }
+                }
+                if (!joins) {
+                    break;
+                }
+            }
+        }
+        if (!joins) {
+            batch_starts_.push_back(i);
+            run_start = i;
+            run_res.clear();
+        }
+        register_res(cur);
+    }
 }
 
 void Eng::FgBuilder::CheckResourceStates(FgNode &node) {

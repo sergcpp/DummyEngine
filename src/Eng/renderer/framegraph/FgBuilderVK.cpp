@@ -388,6 +388,7 @@ bool Eng::FgBuilder::AllocateNeededResources_MemHeaps() {
         uint32_t offset, size;
         FgResHandle res;
         bool barrier_placed = false;
+        int node = -1; // node index where the region was deactivated (alias-order edges)
     };
     std::vector<region_t> deactivated_regions;
     for (int j = 0; j < 2; ++j) {
@@ -420,7 +421,7 @@ bool Eng::FgBuilder::AllocateNeededResources_MemHeaps() {
                     const resource_t &r = all_resources[buffer_to_resource[res.opaque_handle.index]];
                     if (r.lifetime[j][1] == i + 1 &&
                         (i != int(reordered_nodes_.size()) - 1 || r.lifetime[!j][0] != 0)) {
-                        deactivated_regions.push_back(region_t{alloc.offset, alloc.block, res});
+                        deactivated_regions.push_back(region_t{alloc.offset, alloc.block, res, false, i});
                     }
                 } else if (res.type == eFgResType::Image) {
                     const auto &[fgimg_main, fgimg_cold] = images_[FgImgROHandle{res.opaque_handle}];
@@ -437,7 +438,7 @@ bool Eng::FgBuilder::AllocateNeededResources_MemHeaps() {
                     const resource_t &r = all_resources[image_to_resource[res.opaque_handle.index]];
                     if (r.lifetime[j][1] == i + 1 &&
                         (i != int(reordered_nodes_.size()) - 1 || r.lifetime[!j][0] != 0)) {
-                        deactivated_regions.push_back(region_t{alloc.offset, alloc.block, res});
+                        deactivated_regions.push_back(region_t{alloc.offset, alloc.block, res, false, i});
                     }
                 }
             }
@@ -521,6 +522,17 @@ bool Eng::FgBuilder::AllocateNeededResources_MemHeaps() {
                             if (!std::exchange(it->barrier_placed, true)) {
                                 insert_sorted(this_res->overlaps_with, it->res);
                             }
+                            // Ordering edge for ComputeBatches: the old region's last access
+                            // precedes the new activation. Recorded even when the barrier_placed
+                            // dedup skipped overlaps_with — those pairs have no runtime barrier.
+                            if (it->node != -1 && it->node < i) {
+                                Ren::SmallVectorImpl<int16_t> &succ = alias_order_edges_[it->node];
+                                const int16_t target = int16_t(i);
+                                const auto sit = std::lower_bound(std::begin(succ), std::end(succ), target);
+                                if (sit == std::end(succ) || target < (*sit)) {
+                                    succ.insert(sit, target);
+                                }
+                            }
                             other_res->aliased_in_stages |= StagesForState(res.desired_state);
 
                             if (this_alloc->offset > it->offset &&
@@ -558,7 +570,7 @@ bool Eng::FgBuilder::AllocateNeededResources_MemHeaps() {
                     }
                 }
                 if (deactivate) {
-                    deactivated_regions.push_back(region_t{this_alloc->offset, this_alloc->block, res});
+                    deactivated_regions.push_back(region_t{this_alloc->offset, this_alloc->block, res, false, i});
                 }
             }
         }

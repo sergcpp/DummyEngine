@@ -188,7 +188,7 @@ class FgContext {
 class FgBuilder : public FgContext {
     PrimDraw &prim_draw_; // used to clear rendertargets
 
-    void InsertResourceTransitions(FgNode &node);
+    void ComputeBatches();
     void HandleResourceTransition(const FgResource &res, Ren::SmallVectorImpl<Ren::TransitionInfo> &res_transitions,
                                   Ren::Bitmask<Ren::eStage> &src_stages, Ren::Bitmask<Ren::eStage> &dst_stages);
     void CheckResourceStates(FgNode &node);
@@ -247,6 +247,12 @@ class FgBuilder : public FgContext {
 
     std::vector<Ren::SmallVector<uint32_t, 4>> img_alias_chains_, buf_alias_chains_;
     std::vector<Ren::MemHeap> memory_heaps_;
+
+    // Memory-alias ordering edges (position -> successor positions from MemHeaps region reuse):
+    // kept separate from depends_on_nodes_ (culling + topological order must not be perturbed).
+    std::vector<Ren::SmallVector<int16_t, 4>> alias_order_edges_;
+    std::vector<int32_t> batch_starts_;
+    bool mem_heaps_alloc_ = false;
 
     Ren::PipelineHandle pi_clear_image_[3][int(Ren::eFormat::_Count)];
     Ren::PipelineHandle pi_clear_buffer_;
