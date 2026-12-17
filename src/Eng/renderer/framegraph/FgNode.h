@@ -22,6 +22,7 @@ class FgNode {
 
     std::string name_;
     int16_t index_ = -1;
+    eFgQueueType queue_;
     FgBuilder &builder_;
     Ren::SmallVector<FgResource, 16> input_;
     Ren::SmallVector<FgResource, 16> output_;
@@ -34,8 +35,8 @@ class FgNode {
     mutable bool visited_ = false;
 
   public:
-    FgNode(std::string_view name, const int16_t index, FgBuilder &builder)
-        : name_(name), index_(index), builder_(builder) {}
+    FgNode(std::string_view name, const int16_t index, eFgQueueType queue, FgBuilder &builder)
+        : name_(name), index_(index), queue_(queue), builder_(builder) {}
 
     template <typename F> void set_execute_cb(F &&f) { execute_cb_ = f; }
 
@@ -81,10 +82,6 @@ class FgNode {
     FgImgRWHandle AddColorOutput(FgImgRWHandle handle);
     FgImgRWHandle AddDepthOutput(std::string_view name, const FgImgDesc &desc);
     FgImgRWHandle AddDepthOutput(FgImgRWHandle handle);
-
-    // TODO: try to get rid of this
-    FgBufROHandle ReplaceTransferInput(int slot_index, FgBufROHandle handle);
-    FgImgRWHandle ReplaceColorOutput(int slot_index, FgImgRWHandle handle);
 
     FgBufROHandle AddUniformBufferInput(FgBufROHandle handle, Ren::Bitmask<Ren::eStage> stages);
 

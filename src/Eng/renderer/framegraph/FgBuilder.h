@@ -223,7 +223,7 @@ class FgBuilder : public FgContext {
     void ClearResources_MemHeaps();
     void ReleaseMemHeaps();
     void BuildResourceLinkedLists();
-    void ValidateResourceLinkedLists(); // debug-only, no-op in release
+    void ValidateResourceLinkedLists(); // debug-only; called under #ifndef NDEBUG guards
 
     void ClearBuffer_AsTransfer(Ren::BufferHandle buf, Ren::CommandBuffer cmd_buf);
     void ClearBuffer_AsStorage(Ren::BufferHandle buf, Ren::CommandBuffer cmd_buf);
@@ -257,7 +257,7 @@ class FgBuilder : public FgContext {
 
     bool ready() const { return !reordered_nodes_.empty(); }
 
-    FgNode &AddNode(std::string_view name);
+    FgNode &AddNode(std::string_view name, eFgQueueType queue = eFgQueueType::Graphics);
     FgNode *FindNode(std::string_view name);
     FgNode *GetReorderedNode(const int i) { return reordered_nodes_[i]; }
 
@@ -279,7 +279,7 @@ class FgBuilder : public FgContext {
     }
 
     FgBufROHandle ReadBuffer(FgBufROHandle handle, Ren::eResState desired_state, Ren::Bitmask<Ren::eStage> stages,
-                             FgNode &node, int slot_index = -1);
+                             FgNode &node);
 
     FgImgROHandle ReadImage(FgImgROHandle handle, Ren::eResState desired_state, Ren::Bitmask<Ren::eStage> stages,
                             FgNode &node);
@@ -297,10 +297,13 @@ class FgBuilder : public FgContext {
     FgImgRWHandle WriteImage(std::string_view name, const FgImgDesc &desc, Ren::eResState desired_state,
                              Ren::Bitmask<Ren::eStage> stages, FgNode &node);
     FgImgRWHandle WriteImage(FgImgRWHandle handle, Ren::eResState desired_state, Ren::Bitmask<Ren::eStage> stages,
-                             FgNode &node, int slot_index = -1);
+                             FgNode &node);
 
     FgBufRWHandle ImportResource(Ren::BufferHandle handle);
     FgImgRWHandle ImportResource(Ren::ImageHandle handle);
+    // Role-named external image: one stable FG resource whose handle_to_use can be refreshed
+    // per frame (e.g. rotating swapchain images) without mutating the graph.
+    FgImgRWHandle ImportResource(std::string_view role_name, Ren::ImageHandle handle);
 
     void Reset();
     void Compile(Ren::Span<const std::variant<FgBufRWHandle, FgImgRWHandle>> backbuffer_sources = {});

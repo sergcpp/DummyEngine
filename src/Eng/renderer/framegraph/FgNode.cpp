@@ -80,14 +80,6 @@ Eng::FgImgRWHandle Eng::FgNode::AddDepthOutput(const FgImgRWHandle handle) {
     return builder_.WriteImage(handle, Ren::eResState::DepthWrite, Ren::eStage::DepthAttachment, *this);
 }
 
-Eng::FgBufROHandle Eng::FgNode::ReplaceTransferInput(const int slot_index, const FgBufROHandle handle) {
-    return builder_.ReadBuffer(handle, Ren::eResState::CopySrc, Ren::eStage::Transfer, *this, slot_index);
-}
-
-Eng::FgImgRWHandle Eng::FgNode::ReplaceColorOutput(const int slot_index, const FgImgRWHandle handle) {
-    return builder_.WriteImage(handle, Ren::eResState::RenderTarget, Ren::eStage::ColorAttachment, *this, slot_index);
-}
-
 Eng::FgBufROHandle Eng::FgNode::AddUniformBufferInput(const FgBufROHandle handle,
                                                       const Ren::Bitmask<Ren::eStage> stages) {
     return builder_.ReadBuffer(handle, Ren::eResState::UniformBuffer, stages, *this);

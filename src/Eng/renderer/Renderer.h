@@ -184,6 +184,10 @@ class Renderer {
     FgBuilder fg_builder_;
     std::optional<render_settings_t> cached_settings_;
     int cached_rp_index_ = 0;
+    // POSTPROCESS graph shape (output count): target presence / backbuffer blit changes force a
+    // rebuild; handle rotations within a shape are per-frame handle_to_use refreshes only.
+    bool postprocess_has_target_ = false;
+    bool postprocess_blit_ = false;
     Ren::ImageROHandle env_map_;
     const DrawList *p_list_;
     Ren::SmallVector<std::variant<FgBufRWHandle, FgImgRWHandle>, 8> backbuffer_sources_;

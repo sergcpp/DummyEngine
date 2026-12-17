@@ -759,9 +759,17 @@ void Eng::Renderer::ExecuteDrawList(const DrawList &list, const PersistentGpuDat
         list.render_settings.render_mode == eRenderMode::Deferred && !list.render_settings.debug_wireframe;
     const bool env_map_changed = false;
     //(env_map_ != list.env.env_map);
+    // POSTPROCESS output count changes with target presence / backbuffer blit -> rebuild;
+    // handle rotation within a shape is a per-frame handle_to_use refresh only.
+    const bool has_target = static_cast<bool>(target);
+    const bool postprocess_shape_changed =
+        has_target != postprocess_has_target_ || blit_to_backbuffer != postprocess_blit_;
+    postprocess_has_target_ = has_target;
+    postprocess_blit_ = blit_to_backbuffer;
+
     const bool rebuild_renderpasses = !cached_settings_.has_value() ||
                                       (cached_settings_.value() != list.render_settings) || !fg_builder_.ready() ||
-                                      rendertarget_changed || env_map_changed;
+                                      rendertarget_changed || postprocess_shape_changed || env_map_changed;
 
     cached_settings_ = list.render_settings;
     cached_rp_index_ = 0;
@@ -1651,14 +1659,16 @@ void Eng::Renderer::ExecuteDrawList(const DrawList &list, const PersistentGpuDat
 
                 ex_postprocess_args_.output = postprocess.AddColorOutput(output_tex, desc);
             } else if (target) {
-                const FgImgRWHandle target_ref = fg_builder_.ImportResource(target);
+                const FgImgRWHandle target_ref = fg_builder_.ImportResource("CAPTURE TARGET", target);
                 ex_postprocess_args_.output = postprocess.AddColorOutput(target_ref);
                 if (blit_to_backbuffer) {
-                    const FgImgRWHandle backbuffer_ref = fg_builder_.ImportResource(ctx_.backbuffer_img());
+                    const FgImgRWHandle backbuffer_ref =
+                        fg_builder_.ImportResource("BACKBUFFER", ctx_.backbuffer_img());
                     ex_postprocess_args_.output2 = postprocess.AddColorOutput(backbuffer_ref);
                 }
             } else {
-                const FgImgRWHandle backbuffer_ref = fg_builder_.ImportResource(ctx_.backbuffer_img());
+                const FgImgRWHandle backbuffer_ref =
+                    fg_builder_.ImportResource("BACKBUFFER", ctx_.backbuffer_img());
                 ex_postprocess_args_.output = postprocess.AddColorOutput(backbuffer_ref);
             }
             ex_postprocess_args_.linear_sampler = linear_sampler_;
@@ -1752,33 +1762,24 @@ void Eng::Renderer::ExecuteDrawList(const DrawList &list, const PersistentGpuDat
         const uint64_t rp_setup_end_us = Sys::GetTimeUs();
         ctx_.log()->Info("Framegraph setup is done in %.2fms", (rp_setup_end_us - rp_setup_beg_us) * 0.001);
     } else {
-        // Update handles of external resources
+        // Refresh handles of external resources. Role-named resources keep their graph
+        // attachments; executors resolve handle_to_use at execute time - no graph mutation.
         fg_builder_.ImportResource(persistent_data.vertex_buf1->handle());
         fg_builder_.ImportResource(persistent_data.vertex_buf2->handle());
         fg_builder_.ImportResource(persistent_data.indices_buf->handle());
         fg_builder_.ImportResource(persistent_data.skin_vertex_buf->handle());
         fg_builder_.ImportResource(persistent_data.delta_buf->handle());
 
-        //  Use correct backbuffer image (assume topology is not changed)
-        //  TODO: get rid of this
-        auto &postprocess = *fg_builder_.FindNode("POSTPROCESS");
         if (target) {
-            const FgImgRWHandle target_ref = fg_builder_.ImportResource(target);
-            ex_postprocess_args_.output = postprocess.ReplaceColorOutput(0, target_ref);
-            ex_postprocess_args_.output2 = {};
+            fg_builder_.ImportResource("CAPTURE TARGET", target);
             if (blit_to_backbuffer) {
-                const FgImgRWHandle backbuffer_ref = fg_builder_.ImportResource(ctx_.backbuffer_img());
-                ex_postprocess_args_.output2 = postprocess.ReplaceColorOutput(1, backbuffer_ref);
+                fg_builder_.ImportResource("BACKBUFFER", ctx_.backbuffer_img());
             }
         } else {
-            const FgImgRWHandle backbuffer_ref = fg_builder_.ImportResource(ctx_.backbuffer_img());
-            ex_postprocess_args_.output = postprocess.ReplaceColorOutput(0, backbuffer_ref);
-            ex_postprocess_args_.output2 = {};
+            fg_builder_.ImportResource("BACKBUFFER", ctx_.backbuffer_img());
         }
 
         ex_postprocess_args_.fade = list.draw_cam.fade;
-
-        postprocess.make_executor<ExPostprocess>(prim_draw_, sh_, &view_state_, &ex_postprocess_args_);
     }
 
     fg_builder_.Execute();
@@ -2121,8 +2122,15 @@ void Eng::Renderer::BlitPixelsTonemap(const uint8_t *px_data, const int w, const
     view_state_.pre_exposure = custom_pre_exposure_.value_or(readback_exposure());
     view_state_.sharpness = sharpness;
 
+    const bool has_target = static_cast<bool>(target);
+    const bool postprocess_shape_changed =
+        has_target != postprocess_has_target_ || blit_to_backbuffer != postprocess_blit_;
+    postprocess_has_target_ = has_target;
+    postprocess_blit_ = blit_to_backbuffer;
+
     const bool rebuild_renderpasses = !cached_settings_.has_value() || (cached_settings_.value() != settings) ||
-                                      !fg_builder_.ready() || cached_rp_index_ != 1 || resolution_changed;
+                                      !fg_builder_.ready() || cached_rp_index_ != 1 || resolution_changed ||
+                                      postprocess_shape_changed;
     cached_settings_ = settings;
     cached_rp_index_ = 1;
 
@@ -2211,14 +2219,15 @@ void Eng::Renderer::BlitPixelsTonemap(const uint8_t *px_data, const int w, const
             ex_postprocess_args_.lut = postprocess.AddTextureInput(tonemap_lut, Ren::eStage::FragmentShader);
         }
         if (target) {
-            const FgImgRWHandle target_ref = fg_builder_.ImportResource(target);
+            const FgImgRWHandle target_ref = fg_builder_.ImportResource("CAPTURE TARGET", target);
             ex_postprocess_args_.output = postprocess.AddColorOutput(target_ref);
             if (blit_to_backbuffer) {
-                const FgImgRWHandle backbuffer_ref = fg_builder_.ImportResource(ctx_.backbuffer_img());
+                const FgImgRWHandle backbuffer_ref =
+                    fg_builder_.ImportResource("BACKBUFFER", ctx_.backbuffer_img());
                 ex_postprocess_args_.output2 = postprocess.AddColorOutput(backbuffer_ref);
             }
         } else {
-            const FgImgRWHandle backbuffer_ref = fg_builder_.ImportResource(ctx_.backbuffer_img());
+            const FgImgRWHandle backbuffer_ref = fg_builder_.ImportResource("BACKBUFFER", ctx_.backbuffer_img());
             ex_postprocess_args_.output = postprocess.AddColorOutput(backbuffer_ref);
         }
         ex_postprocess_args_.linear_sampler = linear_sampler_;
@@ -2253,23 +2262,15 @@ void Eng::Renderer::BlitPixelsTonemap(const uint8_t *px_data, const int w, const
         const uint64_t rp_setup_end_us = Sys::GetTimeUs();
         ctx_.log()->Info("Framegraph setup is done in %.2fms", (rp_setup_end_us - rp_setup_beg_us) * 0.001);
     } else {
-        // Replace previous temp buffer
-        const FgBufROHandle temp_upload_res = fg_builder_.ImportResource(temp_upload_buf);
-
-        auto *update_image = fg_builder_.FindNode("UPDATE IMAGE");
-        update_image->ReplaceTransferInput(0, temp_upload_res);
-
-        auto *postprocess = fg_builder_.FindNode("POSTPROCESS");
+        // Refresh external resource handles (no graph mutation)
+        fg_builder_.ImportResource(temp_upload_buf);
         if (target) {
-            const FgImgRWHandle target_ref = fg_builder_.ImportResource(target);
-            ex_postprocess_args_.output = postprocess->ReplaceColorOutput(0, target_ref);
+            fg_builder_.ImportResource("CAPTURE TARGET", target);
             if (blit_to_backbuffer) {
-                const FgImgRWHandle backbuffer_ref = fg_builder_.ImportResource(ctx_.backbuffer_img());
-                ex_postprocess_args_.output2 = postprocess->ReplaceColorOutput(1, backbuffer_ref);
+                fg_builder_.ImportResource("BACKBUFFER", ctx_.backbuffer_img());
             }
         } else {
-            const FgImgRWHandle backbuffer_ref = fg_builder_.ImportResource(ctx_.backbuffer_img());
-            ex_postprocess_args_.output = postprocess->ReplaceColorOutput(0, backbuffer_ref);
+            fg_builder_.ImportResource("BACKBUFFER", ctx_.backbuffer_img());
         }
     }
 
@@ -2302,8 +2303,15 @@ void Eng::Renderer::BlitImageTonemap(const Ren::ImageHandle result, const int w,
     view_state_.pre_exposure = custom_pre_exposure_.value_or(readback_exposure());
     view_state_.sharpness = sharpness;
 
+    const bool has_target = static_cast<bool>(target);
+    const bool postprocess_shape_changed =
+        has_target != postprocess_has_target_ || blit_to_backbuffer != postprocess_blit_;
+    postprocess_has_target_ = has_target;
+    postprocess_blit_ = blit_to_backbuffer;
+
     const bool rebuild_renderpasses = !cached_settings_.has_value() || (cached_settings_.value() != settings) ||
-                                      !fg_builder_.ready() || cached_rp_index_ != 1 || resolution_changed;
+                                      !fg_builder_.ready() || cached_rp_index_ != 1 || resolution_changed ||
+                                      postprocess_shape_changed;
     cached_settings_ = settings;
     cached_rp_index_ = 1;
 
@@ -2344,14 +2352,15 @@ void Eng::Renderer::BlitImageTonemap(const Ren::ImageHandle result, const int w,
             ex_postprocess_args_.lut = postprocess.AddTextureInput(tonemap_lut, Ren::eStage::FragmentShader);
         }
         if (target) {
-            const FgImgRWHandle target_ref = fg_builder_.ImportResource(target);
+            const FgImgRWHandle target_ref = fg_builder_.ImportResource("CAPTURE TARGET", target);
             ex_postprocess_args_.output = postprocess.AddColorOutput(target_ref);
             if (blit_to_backbuffer) {
-                const FgImgRWHandle backbuffer_ref = fg_builder_.ImportResource(ctx_.backbuffer_img());
+                const FgImgRWHandle backbuffer_ref =
+                    fg_builder_.ImportResource("BACKBUFFER", ctx_.backbuffer_img());
                 ex_postprocess_args_.output2 = postprocess.AddColorOutput(backbuffer_ref);
             }
         } else {
-            const FgImgRWHandle backbuffer_ref = fg_builder_.ImportResource(ctx_.backbuffer_img());
+            const FgImgRWHandle backbuffer_ref = fg_builder_.ImportResource("BACKBUFFER", ctx_.backbuffer_img());
             ex_postprocess_args_.output = postprocess.AddColorOutput(backbuffer_ref);
         }
         ex_postprocess_args_.linear_sampler = linear_sampler_;
@@ -2386,17 +2395,14 @@ void Eng::Renderer::BlitImageTonemap(const Ren::ImageHandle result, const int w,
         const uint64_t rp_setup_end_us = Sys::GetTimeUs();
         ctx_.log()->Info("Framegraph setup is done in %.2fms", (rp_setup_end_us - rp_setup_beg_us) * 0.001);
     } else {
-        auto *postprocess = fg_builder_.FindNode("POSTPROCESS");
+        // Refresh external resource handles (no graph mutation)
         if (target) {
-            const FgImgRWHandle target_ref = fg_builder_.ImportResource(target);
-            ex_postprocess_args_.output = postprocess->ReplaceColorOutput(0, target_ref);
+            fg_builder_.ImportResource("CAPTURE TARGET", target);
             if (blit_to_backbuffer) {
-                const FgImgRWHandle backbuffer_ref = fg_builder_.ImportResource(ctx_.backbuffer_img());
-                ex_postprocess_args_.output2 = postprocess->ReplaceColorOutput(1, backbuffer_ref);
+                fg_builder_.ImportResource("BACKBUFFER", ctx_.backbuffer_img());
             }
         } else {
-            const FgImgRWHandle backbuffer_ref = fg_builder_.ImportResource(ctx_.backbuffer_img());
-            ex_postprocess_args_.output = postprocess->ReplaceColorOutput(0, backbuffer_ref);
+            fg_builder_.ImportResource("BACKBUFFER", ctx_.backbuffer_img());
         }
     }
 

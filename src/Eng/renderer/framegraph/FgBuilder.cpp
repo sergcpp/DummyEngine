@@ -126,11 +126,11 @@ Eng::FgBuilder::FgBuilder(Eng::ShaderLoader &sh, PrimDraw &prim_draw)
     pi_clear_buffer_ = sh.FindOrCreatePipeline("internal/clear_buffer.comp.glsl");
 }
 
-Eng::FgNode &Eng::FgBuilder::AddNode(const std::string_view name) {
+Eng::FgNode &Eng::FgBuilder::AddNode(const std::string_view name, const eFgQueueType queue) {
     char *mem = alloc_.allocate(sizeof(FgNode) + alignof(FgNode) - 1);
     auto *new_rp =
         reinterpret_cast<FgNode *>(mem + (alignof(FgNode) - uintptr_t(mem) % alignof(FgNode)) % alignof(FgNode));
-    alloc_.construct(new_rp, name, int(nodes_.size()), *this);
+    alloc_.construct(new_rp, name, int(nodes_.size()), queue, *this);
     nodes_.emplace_back(new_rp);
     return *nodes_.back();
 }
@@ -193,34 +193,19 @@ void Eng::FgBuilder::GetResourceFrameLifetime(const FgAllocImgCold &i, uint16_t 
 }
 
 Eng::FgBufROHandle Eng::FgBuilder::ReadBuffer(const FgBufROHandle handle, const Ren::eResState desired_state,
-                                              const Ren::Bitmask<Ren::eStage> stages, FgNode &node,
-                                              const int slot_index) {
+                                              const Ren::Bitmask<Ren::eStage> stages, FgNode &node) {
     const auto &[fgbuf_main, fgbuf_cold] = buffers_[handle];
 
     const FgResource res = {eFgResType::Buffer, desired_state, Ren::Handle<void>{handle}, stages};
 
     fgbuf_cold.read_in_nodes.push_back({node.index_, int16_t(node.input_.size())});
 
-    if (slot_index == -1) {
 #ifndef NDEBUG
-        for (const FgResource &r : node.input_) {
-            assert(r.type != eFgResType::Buffer || r.opaque_handle != res.opaque_handle);
-        }
-#endif
-        node.input_.push_back(res);
-    } else {
-        // Replace existing input
-        const uint32_t buf_index = node.input_[slot_index].opaque_handle.index;
-        const auto &[prev_buf_main, prev_buf_cold] = buffers_.GetUnsafe(buf_index);
-        for (size_t i = 0; i < prev_buf_cold.read_in_nodes.size();) {
-            if (prev_buf_cold.read_in_nodes[i].node_index == node.index_) {
-                prev_buf_cold.read_in_nodes.erase(prev_buf_cold.read_in_nodes.begin() + i);
-            } else {
-                ++i;
-            }
-        }
-        node.input_[slot_index] = res;
+    for (const FgResource &r : node.input_) {
+        assert(r.type != eFgResType::Buffer || r.opaque_handle != res.opaque_handle);
     }
+#endif
+    node.input_.push_back(res);
 
     return handle;
 }
@@ -389,8 +374,7 @@ Eng::FgImgRWHandle Eng::FgBuilder::WriteImage(std::string_view name, const FgImg
 }
 
 Eng::FgImgRWHandle Eng::FgBuilder::WriteImage(FgImgRWHandle handle, const Ren::eResState desired_state,
-                                              const Ren::Bitmask<Ren::eStage> stages, FgNode &node,
-                                              const int slot_index) {
+                                              const Ren::Bitmask<Ren::eStage> stages, FgNode &node) {
     const auto &[fgimg_main, fgimg_cold] = images_[handle];
 
     FgResource res = {eFgResType::Image, desired_state, Ren::Handle<void>{handle}, stages};
@@ -399,32 +383,12 @@ Eng::FgImgRWHandle Eng::FgBuilder::WriteImage(FgImgRWHandle handle, const Ren::e
 
     images_.SetGeneration(handle.index, handle.generation + 1);
 
-    if (slot_index == -1) {
 #ifndef NDEBUG
-        for (const FgResource &r : node.output_) {
-            assert(r.type != eFgResType::Image || r.opaque_handle != res.opaque_handle);
-        }
-#endif
-        node.output_.push_back(res);
-    } else {
-        assert(slot_index < int(node.output_.size()) && node.output_[slot_index]);
-        // Replace existing output
-        const uint32_t img_index = node.output_[slot_index].opaque_handle.index;
-        const auto &[prev_img_main, prev_img_cold] = images_.GetUnsafe(img_index);
-        images_.SetGeneration(img_index, images_.GetGeneration(img_index) - 1);
-        for (size_t i = 0; i < prev_img_cold.written_in_nodes.size();) {
-            if (prev_img_cold.written_in_nodes[i].node_index == node.index_) {
-                prev_img_cold.written_in_nodes.erase(prev_img_cold.written_in_nodes.begin() + i);
-            } else {
-                ++i;
-            }
-        }
-        if (node.output_[slot_index].opaque_handle.index == res.opaque_handle.index) {
-            --res.opaque_handle.generation;
-            --handle.generation;
-        }
-        node.output_[slot_index] = res;
+    for (const FgResource &r : node.output_) {
+        assert(r.type != eFgResType::Image || r.opaque_handle != res.opaque_handle);
     }
+#endif
+    node.output_.push_back(res);
 
     ++handle.generation;
     return handle;
@@ -470,6 +434,31 @@ Eng::FgImgRWHandle Eng::FgBuilder::ImportResource(const Ren::ImageHandle _handle
     const auto &[fgimg_main, fgimg_cold] = images_[handle];
     assert(fgimg_cold.desc == FgImgDesc{img_cold.params});
 
+    fgimg_main.handle_to_use = _handle;
+
+    return handle;
+}
+
+Eng::FgImgRWHandle Eng::FgBuilder::ImportResource(const std::string_view role_name, const Ren::ImageHandle _handle) {
+    const auto &[img_main, img_cold] = ctx_.storages().images[_handle];
+
+    FgImgRWHandle handle = FindImage(Ren::String{role_name});
+    if (!handle) {
+        handle = images_.Emplace();
+
+        const auto &[fgimg_main, fgimg_cold] = images_[handle];
+
+        fgimg_cold.name = Ren::String{role_name};
+        fgimg_cold.desc = FgImgDesc{img_cold.params};
+        fgimg_cold.external = true;
+
+        name_to_image_.Insert(fgimg_cold.name, handle.index);
+    }
+    const auto &[fgimg_main, fgimg_cold] = images_[handle];
+    assert(fgimg_cold.desc == FgImgDesc{img_cold.params});
+
+    // Refresh only: the graph attachment (and chains) keep pointing at this FG resource;
+    // executors resolve handle_to_use at execute time.
     fgimg_main.handle_to_use = _handle;
 
     return handle;
@@ -1186,7 +1175,6 @@ void Eng::FgBuilder::BuildResourceLinkedLists() {
 }
 
 void Eng::FgBuilder::ValidateResourceLinkedLists() {
-#ifndef NDEBUG
     // Ground truth: each usage's next_use must equal its expected successor (next usage of the
     // resource, next alias-chain member, history partner, or nullptr); history links cycle N->N+1.
     std::vector<Ren::SmallVector<FgResource *, 32>> buf_usages(buffers_.size());
@@ -1275,9 +1263,6 @@ void Eng::FgBuilder::ValidateResourceLinkedLists() {
     }
 
     assert(ok && "FgBuilder: resource linked-list validation failed (see errors above)");
-#else
-    // release: no-op
-#endif
 }
 
 void Eng::FgBuilder::Compile(Ren::Span<const std::variant<FgBufRWHandle, FgImgRWHandle>> backbuffer_sources) {
@@ -1462,19 +1447,30 @@ void Eng::FgBuilder::Compile(Ren::Span<const std::variant<FgBufRWHandle, FgImgRW
 
     PrepareAllocResources();
     PrepareResourceLifetimes();
+    // Usage chains are frame-invariant: build once after allocation (history links need
+    // handles), before the clear simulations run transitions over them.
+    auto build_resource_chains = [this]() {
+        BuildResourceLinkedLists();
+#ifndef NDEBUG
+        ValidateResourceLinkedLists();
+#endif
+    };
     if (ctx_.capabilities.memory_heaps) {
         // Memory-level aliasing
         const bool success = AllocateNeededResources_MemHeaps();
         if (success) {
+            build_resource_chains();
             ClearResources_MemHeaps();
         } else {
             // Fallback to separate per-resource allocation
             AllocateNeededResources_Simple();
+            build_resource_chains();
             ClearResources_Simple();
         }
     } else {
         // Simple per-resource aliasing
         AllocateNeededResources_Simple();
+        build_resource_chains();
         ClearResources_Simple();
     }
 
@@ -1593,9 +1589,6 @@ void Eng::FgBuilder::Execute() {
             fgimg_cold.used_in_stages = StagesForState(img_main.resource_state);
         }
     }
-
-    BuildResourceLinkedLists();
-    ValidateResourceLinkedLists();
 
 #if defined(REN_GL_BACKEND)
     rast_state_.Apply();

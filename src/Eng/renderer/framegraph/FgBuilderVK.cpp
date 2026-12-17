@@ -611,9 +611,6 @@ void Eng::FgBuilder::ClearResources_MemHeaps() {
             }
         }
 
-        BuildResourceLinkedLists();
-        ValidateResourceLinkedLists();
-
 #if defined(REN_GL_BACKEND)
         rast_state_.Apply();
 #endif
