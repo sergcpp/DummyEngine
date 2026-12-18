@@ -1,5 +1,7 @@
 #include "FgBuilder.h"
 
+#include <string_view>
+
 #include <Ren/Config.h>
 #include <Ren/Context.h>
 #include <Ren/DebugMarker.h>
@@ -216,6 +218,21 @@ bool Eng::FgBuilder::AllocateNeededResources_MemHeaps() {
         image_to_resource[it->val] = int(all_resources.size()) - 1;
     }
 
+    // Driver-quirk dedicated resources: computed heap offsets kept, fresh VkDeviceMemory at bind.
+    std::vector<bool> dedicated_res(all_resources.size(), false);
+    {
+        static const char *const dedicated_images[] = {"Exposure Histogram"};
+        for (auto it = std::begin(name_to_image_); it != std::end(name_to_image_); ++it) {
+            const auto &[fgimg_main, fgimg_cold] = images_.GetUnsafe(it->val);
+            const std::string_view iname(fgimg_cold.name.c_str());
+            for (const char *dn : dedicated_images) {
+                if (iname == dn && image_to_resource[it->val] != -1) {
+                    dedicated_res[image_to_resource[it->val]] = true;
+                }
+            }
+        }
+    }
+
     //
     // Allocate memory heaps, bind resources
     //
@@ -313,15 +330,42 @@ bool Eng::FgBuilder::AllocateNeededResources_MemHeaps() {
             return false;
         }
 
+        // Value copy: the dedicated branch below emplaces into memory_heaps_ (may reallocate).
+        const VkDeviceMemory heap_mem = heap.mem;
+
         for (const int res_index : resources_by_memory_type[i]) {
             resource_t &res = all_resources[res_index];
+            // NV-Linux quirk: heap-resident Exposure Histogram under levelized layouts corrupts
+            // late-frame state; it gets fresh dedicated memory instead.
+            if (dedicated_res[res_index] && res.type == eFgResType::Image) {
+                VkMemoryAllocateInfo fresh_info = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+                fresh_info.allocationSize = res.mem_size;
+                fresh_info.memoryTypeIndex = uint32_t(i);
+                VkDeviceMemory fresh_mem = VK_NULL_HANDLE;
+                const VkResult fres = api.vkAllocateMemory(api.device, &fresh_info, nullptr, &fresh_mem);
+                if (fres != VK_SUCCESS) {
+                    ctx_.log()->Error("Failed to allocate dedicated memory!");
+                    return false;
+                }
+                result = api.vkBindImageMemory(api.device, std::get<Ren::ImageMain>(res.main).img, fresh_mem, 0);
+                if (result != VK_SUCCESS) {
+                    ctx_.log()->Error("Failed to bind dedicated memory!");
+                    return false;
+                }
+                Ren::MemHeap &fresh_heap = memory_heaps_.emplace_back();
+                fresh_heap.mem = fresh_mem;
+                fresh_heap.size = res.mem_size;
+                res.mem_heap = uint8_t(memory_heaps_.size() - 1);
+                res.mem_offset = 0;
+                continue;
+            }
             res.mem_heap = uint8_t(memory_heaps_.size() - 1);
             if (res.type == eFgResType::Buffer) {
-                result = api.vkBindBufferMemory(api.device, std::get<Ren::BufferMain>(res.main).buf, heap.mem,
+                result = api.vkBindBufferMemory(api.device, std::get<Ren::BufferMain>(res.main).buf, heap_mem,
                                                 res.mem_offset);
             } else if (res.type == eFgResType::Image) {
                 result =
-                    api.vkBindImageMemory(api.device, std::get<Ren::ImageMain>(res.main).img, heap.mem, res.mem_offset);
+                    api.vkBindImageMemory(api.device, std::get<Ren::ImageMain>(res.main).img, heap_mem, res.mem_offset);
             }
             if (result != VK_SUCCESS) {
                 ctx_.log()->Error("Failed to bind memory!");
