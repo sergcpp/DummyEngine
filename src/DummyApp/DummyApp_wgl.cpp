@@ -336,6 +336,8 @@ int DummyApp::Run(int argc, char *argv[]) {
             if (msg.message == WM_QUIT) {
                 viewer_->terminated = true;
             } else {
+                // WM_CHAR (TextInput events) is only generated from key messages here
+                TranslateMessage(&msg);
                 DispatchMessage(&msg);
             }
         }

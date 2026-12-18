@@ -58,6 +58,8 @@ class BaseState : public Eng::ViewerState {
     Viewer *viewer_;
     Eng::CmdlineUI *cmdline_ui_ = nullptr;
     Eng::ActionMap actions_;
+    // While Grave is held (incl. auto-repeat), swallow the WM_CHAR '`' text events it generates
+    bool suppress_grave_text_ = false;
     Ren::Context *ren_ctx_ = nullptr;
     Snd::Context *snd_ctx_ = nullptr;
     Eng::ILog *log_ = nullptr;

@@ -1434,6 +1434,16 @@ bool BaseState::HandleInput(const Eng::input_event_t &evt, const Gui::KeyState &
     actions_.OnEvent(evt);
     actions_.Update();
 
+    if (evt.type == Eng::eInputEvent::KeyDown || evt.type == Eng::eInputEvent::KeyUp) {
+        if (uint32_t(evt.code) == uint32_t(Eng::eKey::Grave)) {
+            suppress_grave_text_ = evt.type == Eng::eInputEvent::KeyDown;
+        }
+    }
+    if (suppress_grave_text_ && evt.type == Eng::eInputEvent::TextInput) {
+        actions_.EndFrame();
+        return true;
+    }
+
     const bool handled = ui_root_->HandleInput(evt, keys_state);
     if (handled) {
         actions_.EndFrame();
