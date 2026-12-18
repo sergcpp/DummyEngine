@@ -387,7 +387,6 @@ bool Eng::FgBuilder::AllocateNeededResources_MemHeaps() {
     struct region_t {
         uint32_t offset, size;
         FgResHandle res;
-        bool barrier_placed = false;
         int node = -1; // node index where the region was deactivated (alias-order edges)
     };
     std::vector<region_t> deactivated_regions;
@@ -421,7 +420,7 @@ bool Eng::FgBuilder::AllocateNeededResources_MemHeaps() {
                     const resource_t &r = all_resources[buffer_to_resource[res.opaque_handle.index]];
                     if (r.lifetime[j][1] == i + 1 &&
                         (i != int(reordered_nodes_.size()) - 1 || r.lifetime[!j][0] != 0)) {
-                        deactivated_regions.push_back(region_t{alloc.offset, alloc.block, res, false, i});
+                        deactivated_regions.push_back(region_t{alloc.offset, alloc.block, res, i});
                     }
                 } else if (res.type == eFgResType::Image) {
                     const auto &[fgimg_main, fgimg_cold] = images_[FgImgROHandle{res.opaque_handle}];
@@ -438,7 +437,7 @@ bool Eng::FgBuilder::AllocateNeededResources_MemHeaps() {
                     const resource_t &r = all_resources[image_to_resource[res.opaque_handle.index]];
                     if (r.lifetime[j][1] == i + 1 &&
                         (i != int(reordered_nodes_.size()) - 1 || r.lifetime[!j][0] != 0)) {
-                        deactivated_regions.push_back(region_t{alloc.offset, alloc.block, res, false, i});
+                        deactivated_regions.push_back(region_t{alloc.offset, alloc.block, res, i});
                     }
                 }
             }
@@ -519,12 +518,11 @@ bool Eng::FgBuilder::AllocateNeededResources_MemHeaps() {
                         }
                         if (it->offset < this_alloc->offset + this_alloc->block &&
                             it->offset + it->size > this_alloc->offset) {
-                            if (!std::exchange(it->barrier_placed, true)) {
-                                insert_sorted(this_res->overlaps_with, it->res);
-                            }
+                            // insert_sorted dedups within the list: every activation overlapping an
+                            // old region gets it in overlaps_with (per-(new,old)-pair runtime barrier).
+                            insert_sorted(this_res->overlaps_with, it->res);
                             // Ordering edge for ComputeBatches: the old region's last access
-                            // precedes the new activation. Recorded even when the barrier_placed
-                            // dedup skipped overlaps_with — those pairs have no runtime barrier.
+                            // precedes the new activation.
                             if (it->node != -1 && it->node < i) {
                                 Ren::SmallVectorImpl<int16_t> &succ = alias_order_edges_[it->node];
                                 const int16_t target = int16_t(i);
@@ -542,7 +540,7 @@ bool Eng::FgBuilder::AllocateNeededResources_MemHeaps() {
                                 new_region.offset = this_alloc->offset + this_alloc->block;
                                 new_region.size = it->offset + it->size - new_region.offset;
                                 new_region.res = it->res;
-                                new_region.barrier_placed = it->barrier_placed;
+                                new_region.node = it->node; // split fragments must keep recording alias-order edges
 
                                 it->size = this_alloc->offset - it->offset;
                                 const ptrdiff_t dist = std::distance(begin(deactivated_regions), it);
@@ -570,7 +568,7 @@ bool Eng::FgBuilder::AllocateNeededResources_MemHeaps() {
                     }
                 }
                 if (deactivate) {
-                    deactivated_regions.push_back(region_t{this_alloc->offset, this_alloc->block, res, false, i});
+                    deactivated_regions.push_back(region_t{this_alloc->offset, this_alloc->block, res, i});
                 }
             }
         }

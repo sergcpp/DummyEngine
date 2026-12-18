@@ -1854,16 +1854,20 @@ void Eng::FgBuilder::HandleResourceTransition(const FgResource &res,
                     dst_stages |= other_cold.aliased_in_stages;
 
                     const auto &[otherbuf_main, otherbuf_cold] = storages.buffers[other_main.handle];
-                    assert(otherbuf_main.resource_state != Ren::eResState::Discarded);
-                    res_transitions.emplace_back(other_main.handle, Ren::eResState::Discarded);
+                    // Per-pair recording: may already be Discarded - skip the redundant transition.
+                    if (otherbuf_main.resource_state != Ren::eResState::Discarded) {
+                        res_transitions.emplace_back(other_main.handle, Ren::eResState::Discarded);
+                    }
                 } else if (other.type == eFgResType::Image) {
                     const auto &[other_main, other_cold] = images_.GetUnsafe(other.index);
                     src_stages |= other_cold.used_in_stages;
                     dst_stages |= other_cold.aliased_in_stages;
 
                     const auto &[otherimg_main, otherimg_cold] = storages.images[other_main.handle_to_use];
-                    assert(otherimg_main.resource_state != Ren::eResState::Discarded);
-                    res_transitions.emplace_back(other_main.handle_to_use, Ren::eResState::Discarded);
+                    // Per-pair recording: may already be Discarded - skip the redundant transition.
+                    if (otherimg_main.resource_state != Ren::eResState::Discarded) {
+                        res_transitions.emplace_back(other_main.handle_to_use, Ren::eResState::Discarded);
+                    }
                 }
             }
         }
@@ -1896,16 +1900,20 @@ void Eng::FgBuilder::HandleResourceTransition(const FgResource &res,
                     dst_stages |= other_cold.aliased_in_stages;
 
                     const auto &[otherbuf_main, otherbuf_cold] = storages.buffers[other_main.handle];
-                    assert(otherbuf_main.resource_state != Ren::eResState::Discarded);
-                    res_transitions.emplace_back(other_main.handle, Ren::eResState::Discarded);
+                    // Per-pair recording: may already be Discarded - skip the redundant transition.
+                    if (otherbuf_main.resource_state != Ren::eResState::Discarded) {
+                        res_transitions.emplace_back(other_main.handle, Ren::eResState::Discarded);
+                    }
                 } else if (other.type == eFgResType::Image) {
                     const auto &[other_main, other_cold] = images_.GetUnsafe(other.index);
                     src_stages |= other_cold.used_in_stages;
                     dst_stages |= other_cold.aliased_in_stages;
 
                     const auto &[otherimg_main, otherimg_cold] = storages.images[other_main.handle_to_use];
-                    assert(otherimg_main.resource_state != Ren::eResState::Discarded);
-                    res_transitions.emplace_back(other_main.handle_to_use, Ren::eResState::Discarded);
+                    // Per-pair recording: may already be Discarded - skip the redundant transition.
+                    if (otherimg_main.resource_state != Ren::eResState::Discarded) {
+                        res_transitions.emplace_back(other_main.handle_to_use, Ren::eResState::Discarded);
+                    }
                 }
             }
         }
