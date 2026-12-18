@@ -525,12 +525,8 @@ bool Ren::ApiContext::InitVkDevice(const char *enabled_layers[], const int enabl
     VkDeviceCreateInfo device_info = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
     device_info.queueCreateInfoCount = infos_count;
     device_info.pQueueCreateInfos = queue_create_infos;
-    if (validation_level) {
-        const SmallVector<const char *, 4> device_layers = FilterInstalledLayers(*this, enabled_layers,
-                                                                                 enabled_layers_count);
-        device_info.enabledLayerCount = int(device_layers.size());
-        device_info.ppEnabledLayerNames = device_layers.data();
-    }
+    // NOTE: device-level ppEnabledLayerNames is deprecated and ignored by the loader (it even
+    // logs an error on newer loaders); layers are enabled at instance creation only.
     SmallVector<const char *, 16> device_extensions;
 
     device_extensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
