@@ -746,7 +746,7 @@ void Eng::Renderer::ExecuteDrawList(const DrawList &list, const PersistentGpuDat
         list.draw_cam.SetPxOffset(Ren::Vec2f{0.0f, 0.0f});
     }
 
-    BindlessTextureData bindless_tex;
+    BindlessTextureData &bindless_tex = bindless_tex_;
 #if defined(REN_VK_BACKEND)
     bindless_tex.textures_descr_sets = persistent_data.textures_descr_sets[ctx_.backend_frame()];
     bindless_tex.rt_textures.descr_set = persistent_data.rt_textures_descr_sets[ctx_.backend_frame()];

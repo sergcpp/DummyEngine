@@ -196,6 +196,9 @@ class Renderer {
 
     ExReadExposure ex_read_exposure_;
     ExPostprocess::Args ex_postprocess_args_;
+    // Executor passes hold a pointer to this across frames; a stack local survived only by
+    // stack-address-reuse accident.
+    BindlessTextureData bindless_tex_;
     FrameCapture capture_;
 
     view_state_t view_state_;
