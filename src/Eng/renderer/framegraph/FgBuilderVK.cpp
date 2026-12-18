@@ -332,6 +332,9 @@ bool Eng::FgBuilder::AllocateNeededResources_MemHeaps() {
 
         // Value copy: the dedicated branch below emplaces into memory_heaps_ (may reallocate).
         const VkDeviceMemory heap_mem = heap.mem;
+        // Index of this iteration's shared heap, captured before the loop: the dedicated branch
+        // pushes fresh heaps, so size()-1 inside the loop would name those instead.
+        const uint8_t heap_idx = uint8_t(memory_heaps_.size() - 1);
 
         for (const int res_index : resources_by_memory_type[i]) {
             resource_t &res = all_resources[res_index];
@@ -359,7 +362,7 @@ bool Eng::FgBuilder::AllocateNeededResources_MemHeaps() {
                 res.mem_offset = 0;
                 continue;
             }
-            res.mem_heap = uint8_t(memory_heaps_.size() - 1);
+            res.mem_heap = heap_idx;
             if (res.type == eFgResType::Buffer) {
                 result = api.vkBindBufferMemory(api.device, std::get<Ren::BufferMain>(res.main).buf, heap_mem,
                                                 res.mem_offset);
