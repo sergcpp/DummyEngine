@@ -1,4 +1,6 @@
+#ifndef NDEBUG
 #include <cstdio>
+#endif
 
 #include "../Framebuffer.h"
 

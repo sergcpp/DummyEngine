@@ -632,6 +632,7 @@ void Eng::FgBuilder::ClearResources_MemHeaps() {
 
             Ren::SmallVector<Ren::TransitionInfo, 32> res_transitions;
             Ren::Bitmask<Ren::eStage> src_stages, dst_stages;
+            Ren::SmallVector<const void *, 64> seen; // physical resources already handled for this node
 
             std::vector<Ren::BufferHandle> bufs_to_clear;
             std::vector<Ren::ImageHandle> imgs_to_clear;
@@ -641,14 +642,14 @@ void Eng::FgBuilder::ClearResources_MemHeaps() {
                     const auto &[fgbuf_main, fgbuf_cold] = buffers_[FgBufROHandle{res.opaque_handle}];
                     if (!fgbuf_cold.external) {
                         bufs_to_clear.push_back(fgbuf_main.handle);
-                        HandleResourceTransition(res, res_transitions, src_stages, dst_stages);
+                        HandleResourceTransition(res, res_transitions, src_stages, dst_stages, seen);
                     }
                     buffers_.SetGeneration(res.opaque_handle.index, res.opaque_handle.generation + 1);
                 } else if (res.type == eFgResType::Image) {
                     const auto &[fgimg_main, fgimg_cold] = images_[FgImgROHandle{res.opaque_handle}];
                     if (!fgimg_cold.external) {
                         imgs_to_clear.push_back(fgimg_main.handle_to_use);
-                        HandleResourceTransition(res, res_transitions, src_stages, dst_stages);
+                        HandleResourceTransition(res, res_transitions, src_stages, dst_stages, seen);
                     }
                     images_.SetGeneration(res.opaque_handle.index, res.opaque_handle.generation + 1);
                 }

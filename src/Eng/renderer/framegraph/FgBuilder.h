@@ -103,6 +103,12 @@ struct FgImgDesc : Ren::ImgParams {
     Ren::SmallVector<FgImageViewDesc, 1> views;
 };
 
+inline bool operator==(const FgImgDesc &lhs, const FgImgDesc &rhs) {
+    const Ren::ImgParams &lp = lhs;
+    const Ren::ImgParams &rp = rhs;
+    return lp == rp && lhs.views == rhs.views;
+}
+
 struct FgAllocRes {
     Ren::String name;
     bool external = false;
@@ -192,8 +198,8 @@ class FgBuilder : public FgContext {
     void LevelizeNodes();
     void ComputeNodeLevels(std::vector<int> &levels) const;
     void HandleResourceTransition(const FgResource &res, Ren::SmallVectorImpl<Ren::TransitionInfo> &res_transitions,
-                                  Ren::Bitmask<Ren::eStage> &src_stages, Ren::Bitmask<Ren::eStage> &dst_stages);
-    void CheckResourceStates(FgNode &node);
+                                  Ren::Bitmask<Ren::eStage> &src_stages, Ren::Bitmask<Ren::eStage> &dst_stages,
+                                  Ren::SmallVectorImpl<const void*> &seen);
 
     FgBufRWHandle FindBuffer(const Ren::String &name) {
         const uint16_t *index = name_to_buffer_.Find(name);
@@ -265,7 +271,6 @@ class FgBuilder : public FgContext {
     bool ready() const { return !reordered_nodes_.empty(); }
 
     FgNode &AddNode(std::string_view name, eFgQueueType queue = eFgQueueType::Graphics);
-    FgNode *FindNode(std::string_view name);
     FgNode *GetReorderedNode(const int i) { return reordered_nodes_[i]; }
 
     std::string GetResourceDebugInfo(const FgResource &res) const;

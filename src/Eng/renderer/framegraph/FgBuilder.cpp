@@ -135,14 +135,6 @@ Eng::FgNode &Eng::FgBuilder::AddNode(const std::string_view name, const eFgQueue
     return *nodes_.back();
 }
 
-Eng::FgNode *Eng::FgBuilder::FindNode(std::string_view name) {
-    auto it = std::find_if(begin(nodes_), end(nodes_), [name](const FgNode *node) { return node->name() == name; });
-    if (it != end(nodes_)) {
-        return (*it);
-    }
-    return nullptr;
-}
-
 std::string Eng::FgBuilder::GetResourceDebugInfo(const FgResource &res) const {
     if (res.type == eFgResType::Image) {
         const auto &[fgimg_main, fgimg_cold] = images_.GetUnsafe(res.opaque_handle.index);
@@ -911,7 +903,7 @@ void Eng::FgBuilder::PrepareResourceLifetimes() {
                 }
                 // Chain members must all be disjoint from the candidate (img1), not from img2:
                 // img2 is already a chain member, and disjoint(r, r) is always false.
-                if (img1_cold.desc == img2_cold.desc && img1_cold.desc.views == img2_cold.desc.views) {
+                if (img1_cold.desc == img2_cold.desc) {
                     bool disjoint = disjoint_lifetimes(img1_cold.lifetime, img2_cold.lifetime);
                     for (const int alias : img_alias_chains_[it2->val]) {
                         const fg_node_range_t &lifetime = images_.GetUnsafe(alias).second.lifetime;
@@ -942,8 +934,7 @@ void Eng::FgBuilder::PrepareResourceLifetimes() {
                 if (buf2_cold.external || buf_aliases[it2->val] != -1) {
                     continue;
                 }
-                if (buf1_cold.desc.type == buf2_cold.desc.type && buf1_cold.desc.size == buf2_cold.desc.size &&
-                    buf1_cold.desc.views == buf2_cold.desc.views) {
+                if (buf1_cold.desc == buf2_cold.desc) {
                     bool disjoint = disjoint_lifetimes(buf1_cold.lifetime, buf2_cold.lifetime);
                     for (const int alias : buf_alias_chains_[it2->val]) {
                         const fg_node_range_t &lifetime = buffers_.GetUnsafe(alias).second.lifetime;
@@ -1549,13 +1540,14 @@ void Eng::FgBuilder::Execute() {
         {
             Ren::SmallVector<Ren::TransitionInfo, 32> res_transitions;
             Ren::Bitmask<Ren::eStage> src_stages, dst_stages;
+            Ren::SmallVector<const void *, 64> seen; // physical resources already handled in this run
             for (int i = run_beg; i < run_end; ++i) {
                 const FgNode &node = *reordered_nodes_[i];
                 for (const FgResource &res : node.input_) {
-                    HandleResourceTransition(res, res_transitions, src_stages, dst_stages);
+                    HandleResourceTransition(res, res_transitions, src_stages, dst_stages, seen);
                 }
                 for (const FgResource &res : node.output_) {
-                    HandleResourceTransition(res, res_transitions, src_stages, dst_stages);
+                    HandleResourceTransition(res, res_transitions, src_stages, dst_stages, seen);
                 }
             }
             TransitionResourceStates(ctx_.api(), ctx_.storages(), ctx_.current_cmd_buf(), src_stages, dst_stages,
@@ -1603,7 +1595,7 @@ void Eng::FgBuilder::ComputeNodeLevels(std::vector<int> &levels) const {
         return;
     }
 
-    std::vector<int16_t> pos_by_index(nodes_.size());
+    std::vector<int16_t> pos_by_index(nodes_.size(), -1);
     for (int i = 0; i < n; ++i) {
         pos_by_index[reordered_nodes_[i]->index_] = int16_t(i);
     }
@@ -1649,7 +1641,9 @@ void Eng::FgBuilder::ComputeNodeLevels(std::vector<int> &levels) const {
             lv = std::max(lv, levels[p] + 1);
         }
         for (const int16_t d : node->depends_on_nodes_) {
-            lv = std::max(lv, levels[pos_by_index[d]] + 1);
+            if (pos_by_index[d] >= 0) { // culled dependency: no position in the reordered list
+                lv = std::max(lv, levels[pos_by_index[d]] + 1);
+            }
         }
         levels[i] = lv;
     }
@@ -1660,7 +1654,7 @@ void Eng::FgBuilder::LevelizeNodes() {
     std::vector<int> levels;
     ComputeNodeLevels(levels);
 
-    std::vector<int16_t> pos_by_index(nodes_.size());
+    std::vector<int16_t> pos_by_index(nodes_.size(), -1);
     for (int i = 0; i < n; ++i) {
         pos_by_index[reordered_nodes_[i]->index_] = int16_t(i);
     }
@@ -1714,7 +1708,7 @@ void Eng::FgBuilder::ComputeBatches() {
     }
 
     // Dependencies are nodes_ indices; execution runs over reordered_nodes_ positions.
-    std::vector<int16_t> pos_by_index(nodes_.size());
+    std::vector<int16_t> pos_by_index(nodes_.size(), -1);
     for (int i = 0; i < n; ++i) {
         pos_by_index[reordered_nodes_[i]->index_] = int16_t(i);
     }
@@ -1750,7 +1744,7 @@ void Eng::FgBuilder::ComputeBatches() {
         const FgNode *cur = reordered_nodes_[i];
         bool joins = true;
         for (const int16_t dep : cur->depends_on_nodes_) {
-            if (pos_by_index[dep] >= run_start) {
+            if (pos_by_index[dep] >= 0 && pos_by_index[dep] >= run_start) {
                 joins = false; // backward dependency inside the current run
                 break;
             }
@@ -1795,36 +1789,11 @@ void Eng::FgBuilder::ComputeBatches() {
     }
 }
 
-void Eng::FgBuilder::CheckResourceStates(FgNode &node) {
-    const Ren::StoragesRef &storages = ctx_.storages();
-    for (const FgResource &res : node.input_) {
-        if (res.type == eFgResType::Buffer) {
-            const auto &[fgbuf_main, fgbuf_cold] = buffers_[FgBufROHandle{res.opaque_handle}];
-            const Ren::BufferMain &buf_main = storages.buffers[fgbuf_main.handle].first;
-            assert(buf_main.resource_state == res.desired_state && "Buffer is in unexpected state!");
-        } else if (res.type == eFgResType::Image) {
-            const auto &[fgimg_main, fgimg_cold] = images_[FgImgROHandle{res.opaque_handle}];
-            const Ren::ImageMain &img_main = storages.images[fgimg_main.handle_to_use].first;
-            assert(img_main.resource_state == res.desired_state && "Image is in unexpected state!");
-        }
-    }
-    for (const FgResource &res : node.output_) {
-        if (res.type == eFgResType::Buffer) {
-            const auto &[fgbuf_main, fgbuf_cold] = buffers_[FgBufROHandle{res.opaque_handle}];
-            const Ren::BufferMain &buf_main = storages.buffers[fgbuf_main.handle].first;
-            assert(buf_main.resource_state == res.desired_state && "Buffer is in unexpected state!");
-        } else if (res.type == eFgResType::Image) {
-            const auto &[fgimg_main, fgimg_cold] = images_[FgImgROHandle{res.opaque_handle}];
-            const Ren::ImageMain &img_main = storages.images[fgimg_main.handle_to_use].first;
-            assert(img_main.resource_state == res.desired_state && "Image is in unexpected state!");
-        }
-    }
-}
-
 void Eng::FgBuilder::HandleResourceTransition(const FgResource &res,
                                               Ren::SmallVectorImpl<Ren::TransitionInfo> &res_transitions,
                                               Ren::Bitmask<Ren::eStage> &src_stages,
-                                              Ren::Bitmask<Ren::eStage> &dst_stages) {
+                                              Ren::Bitmask<Ren::eStage> &dst_stages,
+                                              Ren::SmallVectorImpl<const void*> &seen) {
     const Ren::StoragesRef &storages = ctx_.storages();
 
     for (const FgResource *next_res = res.next_use; next_res; next_res = next_res->next_use) {
@@ -1845,6 +1814,13 @@ void Eng::FgBuilder::HandleResourceTransition(const FgResource &res,
         }
 
         const auto &[buf_main, buf_cold] = storages.buffers[fgbuf_main->handle];
+        // Merged batches can access one physical resource repeatedly; resource_state updates only
+        // after the run - re-entering would duplicate transitions and clobber used_in_stages.
+        if (std::find(seen.begin(), seen.end(), (const void *)fgbuf_cold) != seen.end()) {
+            fgbuf_cold->used_in_stages |= res.stages;
+            return;
+        }
+        seen.push_back(fgbuf_cold);
         if (buf_main.resource_state == Ren::eResState::Undefined ||
             buf_main.resource_state == Ren::eResState::Discarded) {
             for (const FgResHandle other : fgbuf_cold->overlaps_with) {
@@ -1891,6 +1867,13 @@ void Eng::FgBuilder::HandleResourceTransition(const FgResource &res,
         }
 
         const auto &[img_main, img_cold] = storages.images[fgimg_main->handle_to_use];
+        // Merged batches can access one physical resource repeatedly; resource_state updates only
+        // after the run - re-entering would duplicate transitions and clobber used_in_stages.
+        if (std::find(seen.begin(), seen.end(), (const void *)fgimg_cold) != seen.end()) {
+            fgimg_cold->used_in_stages |= res.stages;
+            return;
+        }
+        seen.push_back(fgimg_cold);
         if (img_main.resource_state == Ren::eResState::Undefined ||
             img_main.resource_state == Ren::eResState::Discarded) {
             for (const FgResHandle other : fgimg_cold->overlaps_with) {
