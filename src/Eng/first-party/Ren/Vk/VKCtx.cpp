@@ -283,6 +283,31 @@ bool Ren::ApiContext::LoadInstanceFunctions(ILog *log) {
     return true;
 }
 
+namespace {
+// Ren requests layers that not every system ships (e.g. no VK_LAYER_KHRONOS_synchronization2 on
+// Ubuntu 24.04); enabling a missing layer makes vkCreateInstance/vkCreateDevice fail outright.
+Ren::SmallVector<const char *, 4> FilterInstalledLayers(const Ren::ApiContext &api, const char *layers[],
+                                                        int count) {
+    uint32_t n = 0;
+    api.vkEnumerateInstanceLayerProperties(&n, nullptr);
+    if (!n) {
+        return {};
+    }
+    Ren::SmallVector<VkLayerProperties, 16> available(n);
+    api.vkEnumerateInstanceLayerProperties(&n, &available[0]);
+    Ren::SmallVector<const char *, 4> filtered;
+    for (int i = 0; i < count; ++i) {
+        for (uint32_t j = 0; j < n; ++j) {
+            if (strcmp(layers[i], available[j].layerName) == 0) {
+                filtered.push_back(layers[i]);
+                break;
+            }
+        }
+    }
+    return filtered;
+}
+} // namespace
+
 bool Ren::ApiContext::InitVkInstance(const char *enabled_layers[], const int enabled_layers_count,
                                      int &validation_level, ILog *log) {
     if (validation_level) { // Find validation layer
@@ -308,6 +333,11 @@ bool Ren::ApiContext::InitVkInstance(const char *enabled_layers[], const int ena
             log->Warning("Could not find validation layer");
             validation_level = 0;
         }
+    }
+
+    SmallVector<const char *, 4> enabled_layers_filtered;
+    if (validation_level) {
+        enabled_layers_filtered = FilterInstalledLayers(*this, enabled_layers, enabled_layers_count);
     }
 
     SmallVector<const char *, 16> desired_extensions;
@@ -382,8 +412,8 @@ bool Ren::ApiContext::InitVkInstance(const char *enabled_layers[], const int ena
     VkInstanceCreateInfo instance_info = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     instance_info.pApplicationInfo = &app_info;
     if (validation_level) {
-        instance_info.enabledLayerCount = enabled_layers_count;
-        instance_info.ppEnabledLayerNames = enabled_layers;
+        instance_info.enabledLayerCount = int(enabled_layers_filtered.size());
+        instance_info.ppEnabledLayerNames = enabled_layers_filtered.data();
     }
     instance_info.enabledExtensionCount = number_required_extensions + number_optional_extensions;
     instance_info.ppEnabledExtensionNames = desired_extensions.data();
@@ -496,8 +526,10 @@ bool Ren::ApiContext::InitVkDevice(const char *enabled_layers[], const int enabl
     device_info.queueCreateInfoCount = infos_count;
     device_info.pQueueCreateInfos = queue_create_infos;
     if (validation_level) {
-        device_info.enabledLayerCount = enabled_layers_count;
-        device_info.ppEnabledLayerNames = enabled_layers;
+        const SmallVector<const char *, 4> device_layers = FilterInstalledLayers(*this, enabled_layers,
+                                                                                 enabled_layers_count);
+        device_info.enabledLayerCount = int(device_layers.size());
+        device_info.ppEnabledLayerNames = device_layers.data();
     }
     SmallVector<const char *, 16> device_extensions;
 
